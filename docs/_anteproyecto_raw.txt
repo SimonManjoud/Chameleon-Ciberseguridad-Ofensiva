@@ -1,0 +1,1026 @@
+
+
+===== PAGE 1 =====
+
+
+ 
+Caracas, 1 de noviembre de 2026
+ 
+Grupo 3 – Simón Manjoud - C.I. 31.046.049, Ángel Godón - C.I. 32.400.110, Axander Chavarri 
+- C.I. 31.561.822, Gerhard Castro - C.I. 30.313.726
+ 
+Ciberseguridad Ofensiva (Teoría) – NRC: 17139
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+Control de versiones
+ 
+Versión
+ 
+Fecha
+ 
+Cambios
+ 
+Autor(es)
+ 
+1.0.0
+ 
+26/10/2026
+ 
+Redacción inicial del 
+anteproyecto
+ 
+Simón Manjoud
+ 
+1.0.1
+ 
+27/10/2026
+ 
+Especificación de 
+alcance y 
+limitaciones
+ 
+Simón Manjoud,
+ 
+Gerhard Castro
+ 
+1.0.2
+ 
+28/10/2026
+ 
+Profundizar la 
+descripción del 
+problema y 
+justificación
+ 
+Gerhard Castro, 
+Axander Chavarri,
+ 
+Ángel Godón
+ 
+1.0.3
+ 
+31/10/2026
+ 
+Redacción final
+ 
+Simón Manjoud,
+ 
+Gerhard Castro, 
+Axander Chavarri,
+ 
+Ángel Godón
+ 
+OWASP API
+ 
+SECURITY
+ 
+
+===== PAGE 2 =====
+
+
+Tabla de Contenidos 
+ 
+3.2. Descripción del problema ........................................................................................................ 1 
+3.3. Objetivos y Alcance ................................................................................................................. 4 
+3.3.1. Objetivo General ............................................................................................................... 4 
+3.3.2. Objetivos específicos ........................................................................................................ 4 
+3.3.3. Alcance .............................................................................................................................. 5 
+3.3.4. Limitaciones ...................................................................................................................... 6 
+3.4. Selección y especificación de vulnerabilidades ....................................................................... 7 
+3.5. Mapeo metodológico: Mitre Att&ck ........................................................................................ 8 
+3.6. Arquitectura de la herramienta ................................................................................................. 9 
+3.7. Entorno de pruebas ................................................................................................................ 10 
+3.8. Componente ético y legal ....................................................................................................... 10 
+3.9. Organización del equipo de trabajo ........................................................................................11 
+3.10. Referencias bibliográficas .................................................................................................... 12 
+3.11. Anexos .................................................................................................................................. 14 
+ 
+
+===== PAGE 3 =====
+
+
+pág. 1 
+ 
+3.2. Descripción del problema 
+Hoy en día, buena parte del software no funciona de forma aislada, sino que se comunica con 
+otros sistemas a través de APIs (interfaces de programación de aplicaciones). Una aplicación móvil 
+que consulta el saldo de una cuenta, una página web que muestra el historial de pedidos o un 
+servicio que valida un pago lo hacen, por detrás, pidiéndole datos a una API. Esto convierte a las 
+APIs en una pieza central de las aplicaciones modernas y, al mismo tiempo, en uno de los objetivos 
+más atractivos para los atacantes: si una API no controla bien quién accede a qué información, un 
+atacante puede llegar directamente a los datos sin necesidad de vulnerar la interfaz visible del 
+sistema. La propia OWASP señala que, desde la primera edición de su lista en 2019, la seguridad 
+de APIs se ha consolidado como una referencia para la industria debido al papel central que estas 
+interfaces cumplen en la arquitectura de las aplicaciones actuales (OWASP Foundation, 2023). 
+ 
+El problema que aborda este proyecto es que muchas APIs presentan fallos de seguridad que 
+no siempre son evidentes y que se repiten de un sistema a otro. Tres de los más frecuentes y de 
+mayor impacto son la autorización rota a nivel de objeto (
+API1:2023
+), que permite que un usuario 
+acceda a datos que pertenecen a otro; la autenticación rota (
+API2:2023
+), que ocurre cuando el 
+mecanismo que verifica la identidad del usuario es débil o se puede engañar; y la configuración de 
+seguridad incorrecta (
+API8:2023
+), que deja expuestos ajustes inseguros como endpoints de 
+depuración accesibles o mensajes de error que revelan información interna (OWASP Foundation, 
+2023). Estos tres fallos están relacionados entre sí, ya que una mala configuración puede facilitar 
+un fallo de autenticación, y un fallo de autenticación puede abrir la puerta a un fallo de 
+autorización, lo que los hace especialmente interesantes para estudiarlos en conjunto (Akamai 
+Technologies, s.f.). 
+ 
+Lejos de ser un problema teórico, estas debilidades han estado detrás de algunas de las 
+mayores filtraciones de datos de los últimos años, y llamativamente en empresas grandes y con 
+recursos. En septiembre de 2022, la empresa de telecomunicaciones australiana Optus sufrió una 
+de las mayores brechas de datos de la historia del país, exponiendo la información personal de 
+cerca de 10 millones de clientes. La causa no fue un ataque sofisticado, sino una API accesible 
+públicamente que no exigía autenticación y que, además, usaba identificadores de cliente 
+
+===== PAGE 4 =====
+
+
+pág. 2 
+ 
+consecutivos, lo que permitía al atacante recorrerlos uno por uno para extraer registros ajenos 
+(Toulas, 2023; apisecurity.io, 2022). Este caso combina directamente dos de las vulnerabilidades 
+elegidas: la autenticación rota (API2) por el endpoint sin protección, y la autorización rota a nivel 
+de objeto (API1) por la posibilidad de enumerar identificadores para acceder a datos de otros 
+usuarios. 
+ 
+Un patrón muy similar se repitió pocos meses después. En enero de 2023, T-Mobile reveló (en 
+un documento presentado ante la Comisión de Bolsa y Valores de Estados Unidos (SEC)) que un 
+atacante había abusado de una sola de sus APIs para robar datos de aproximadamente 37 millones 
+de cuentas de clientes, y que la actividad maliciosa había pasado desapercibida durante más de un 
+mes antes de ser detectada (Krebs, 2023). El hecho de que dos compañías de gran tamaño fueran 
+afectadas por fallos de seguridad en sus APIs, con un mismo tipo de causa de fondo, muestra que 
+no se trata de incidentes aislados, sino de una debilidad estructural y recurrente en la forma en que 
+se construyen y configuran las APIs. 
+ 
+La motivación para elegir la superficie de APIs (OWASP API Security Top 10, 2023) y no otra 
+de las opciones disponibles responde precisamente a esta relevancia práctica. Es una superficie 
+acotada, muy presente en el software actual y que permite demostrar de forma clara y 
+automatizable el comportamiento de un atacante: a diferencia de una aplicación web completa, una 
+API expone un conjunto de puntos de acceso bien definidos, lo que facilita construir una 
+herramienta que los recorra, los pruebe y evidencie los fallos de manera ordenada. Para asegurar 
+que el análisis sea riguroso y verificable, el proyecto se apoya en dos referencias de uso estándar 
+en la industria: el OWASP API Security Top 10, que describe y clasifica los riesgos de seguridad 
+propios de las APIs (OWASP Foundation, 2023), y la matriz Enterprise de MITRE ATT&CK, que 
+cataloga las tácticas y técnicas reales que utilizan los atacantes y que servirá para mapear el 
+funcionamiento de la herramienta (MITRE, s.f.). 
+ 
+Finalmente, la relevancia del proyecto está en que la herramienta no se queda en señalar los 
+fallos, sino que también busca apoyar su corrección y detección, cerrando el ciclo entre el ataque 
+y la defensa. Como se observó en los casos de Optus y T-Mobile, la ausencia de monitoreo 
+adecuado permitió que los accesos indebidos pasaran inadvertidos durante semanas o meses; por 
+
+===== PAGE 5 =====
+
+
+pág. 3 
+ 
+eso, una herramienta que además de evidenciar el fallo sugiera cómo detectarlo aporta un valor 
+educativo y práctico real. De esta manera, el trabajo le permite al equipo aprender cómo se piensan 
+y se construyen las herramientas de seguridad ofensiva, y demostrar sobre un entorno controlado 
+por qué estos tres fallos son peligrosos y cómo se pueden evidenciar de forma automatizada y 
+responsable. 
+ 
+ 
+
+===== PAGE 6 =====
+
+
+pág. 4 
+ 
+3.3. Objetivos y Alcance 
+3.3.1. Objetivo General 
+Desarrollar una herramienta de auditoría de seguridad capaz de identificar, comprobar y 
+evidenciar de forma automatizada tres vulnerabilidades del OWASP API Security Top 10, Broken 
+Object Level Authorization (API1:2023), Broken Authentication (API2:2023) y Security 
+Misconfiguration (API8:2023), sobre una API desplegada en un entorno de laboratorio controlado, 
+generando además las recomendaciones de defensa y detección para cada hallazgo. 
+ 
+3.3.2. Objetivos específicos 
+
+ 
+Implementar un módulo de descubrimiento que identifique los endpoints de la API 
+objetivo, aprovechando su especificación OpenAPI/Swagger cuando esté disponible, 
+y que recopile los identificadores de objeto necesarios para las pruebas. 
+
+ 
+Construir un motor de comparación por identidades que ejecute las mismas peticiones 
+como distintos usuarios (legítimo, un segundo usuario, anónimo y un token falsificado) 
+y registre las diferencias entre sus respuestas. 
+
+ 
+Detectar las tres vulnerabilidades seleccionadas a partir del análisis de esas diferencias, 
+asignando a cada hallazgo un nivel de severidad y de confianza. 
+
+ 
+Generar automáticamente, por cada vulnerabilidad confirmada, una propuesta de 
+mitigación y una regla de detección que sirva de apoyo a la defensa. 
+
+ 
+Producir un reporte de resultados en los formatos JSON y HTML que incluya la 
+evidencia (petición y respuesta) de cada fallo encontrado. 
+
+ 
+Incorporar las salvaguardas éticas exigidas: restringir la ejecución únicamente a 
+objetivos autorizados del laboratorio y mostrar un banner de advertencia que el usuario 
+deba aceptar antes de iniciar las pruebas. 
+
+ 
+Verificar el correcto funcionamiento de la herramienta ejecutándola contra el entorno 
+vulnerable de pruebas y comprobando que las tres vulnerabilidades son detectadas y 
+evidenciadas. 
+
+===== PAGE 7 =====
+
+
+pág. 5 
+ 
+3.3.3. Alcance 
+La herramienta funcionará como una aplicación de consola que recibe como entrada la 
+dirección de una API alojada en el entorno de laboratorio y, tras la aceptación del banner ético, 
+ejecuta sobre ella las pruebas de las tres vulnerabilidades mencionadas. Analizará las respuestas 
+de la API comparando el comportamiento ante distintas identidades de usuario, confirmará los 
+fallos encontrados con su respectiva evidencia y entregará un reporte final con los hallazgos, su 
+nivel de riesgo y las recomendaciones de corrección y detección correspondientes. Todas las 
+pruebas que realiza son de solo lectura, es decir, están pensadas para evidenciar el fallo sin alterar 
+ni dañar la información del sistema objetivo. 
+ 
+La herramienta no está diseñada para atacar sistemas reales ni objetivos fuera del laboratorio: 
+su ejecución queda limitada por código a direcciones autorizadas (como 127.0.0.1, la subred del 
+laboratorio o un dominio de prueba declarado), y rechazará cualquier otro destino. No realiza 
+escaneo de puertos ni reconocimiento de red fuera del entorno montado para la demostración. No 
+cubre las diez categorías del OWASP API Top 10, sino únicamente las tres seleccionadas. No 
+incluye acciones destructivas como borrar, modificar o exfiltrar datos, ni técnicas de denegación 
+de servicio o de fuerza bruta agresiva que puedan afectar la disponibilidad del objetivo. Tampoco 
+busca vulnerabilidades en otras superficies (aplicaciones web tradicionales, modelos de IA, 
+infraestructura), ya que el proyecto se enfoca exclusivamente en la seguridad de APIs. Finalmente, 
+no pretende reemplazar a una auditoría profesional completa ni a herramientas comerciales del 
+mercado, sino servir como un proyecto académico que demuestra, de forma controlada, la 
+mentalidad y el funcionamiento de una herramienta de seguridad ofensiva. 
+  
+
+===== PAGE 8 =====
+
+
+pág. 6 
+ 
+3.3.4. Limitaciones 
+
+ 
+Se enfoca exclusivamente en la superficie de 
+APIs
+; no evalúa aplicaciones web 
+tradicionales, modelos de inteligencia artificial, ni infraestructura de red o sistemas 
+operativos. 
+
+ 
+En el módulo de autenticación (API2), el análisis se centra en tokens de tipo 
+JWT
+, 
+por ser el mecanismo más extendido y el que usa el entorno de pruebas. No cubre otros 
+esquemas como OAuth completo, API keys o cookies de sesión tradicionales. 
+
+ 
+Solo prueba APIs que se comuniquen por 
+HTTP/HTTPS
+ siguiendo un estilo 
+REST; no soporta otros formatos como SOAP, GraphQL o gRPC.
+ 
+
+ 
+El funcionamiento se demuestra sobre un 
+entorno vulnerable desplegado 
+localmente
+ 
+y preparado por el equipo; los resultados son válidos dentro de ese laboratorio 
+y no representan la seguridad de ningún sistema real. 
+ 
+ 
+
+===== PAGE 9 =====
+
+
+pág. 7 
+ 
+3.4. Selección y especificación de vulnerabilidades 
+ 
+Campo 
+API1:2023 — BOLA 
+API2:2023 — Broken 
+Authentication
+ 
+API8:2023 — Security 
+Misconfiguration
+ 
+Vector de ataque
+ La API autentica al usuario, pero no 
+verifica que sea el dueño del objeto 
+solicitado. Cambiando el 
+identificador del recurso, un 
+usuario legítimo accede a datos de 
+otro. 
+El mecanismo de identidad 
+es débil: la API acepta un 
+JWT sin firma (alg:none) o 
+firmado con clave 
+adivinable, o no limita los 
+intentos de inicio de sesión 
+(fuerza bruta).
+ 
+Ajustes inseguros: endpoints de 
+depuración accesibles, errores que 
+filtran información interna, 
+cabeceras de seguridad ausentes o 
+CORS permisivo (Access-
+Control-Allow-Origin: *). 
+Escenario 
+mínimo de 
+prueba
+ 
+GET /books/v1/{book_title} 
+(VAmPI). Parámetro: book_title. El 
+Usuario A, con su propio token, 
+pide un libro del Usuario B y 
+obtiene su campo "secret". 
+GET /users/v1/me con 
+Authorization: Bearer 
+<token>. La herramienta 
+falsifica el token (alg:none o 
+re-firma con diccionario) y 
+prueba si lo acepta; repite 
+POST /users/v1/login para 
+medir bloqueo.
+ 
+GET /users/v1/_debug (VAmPI) 
+devuelve todos los usuarios con 
+sus contraseñas. Además, se 
+revisan las cabeceras (falta de X-
+Content-Type-Options / CSP) y la 
+política de CORS. 
+Vulnerabilidades 
+registradas
+ 
+CWE-639 
+(Authorization Bypass 
+Through User-
+Controlled Key); 
+CWE-285. 
+CVE-2026-11369 
+(IDOR en API 
+de comentarios; NVD).
+ 
+CWE-347 
+(Improper 
+Verification of 
+Cryptographic Signature); 
+CWE-287 / CWE-307. 
+CVE-2022-23540 
+(bypass 
+de firma JWT en 
+jsonwebtoken; NVD).
+ 
+CWE-16 
+(Configuration); CWE
+-
+942 (Permissive Cross-domain 
+Policy); CWE
+-209. 
+CVE-2022-26969 
+(CORS 
+permisivo por defecto en 
+Directus; NVD).
+ 
+Evidencia que 
+produce la 
+herramienta
+ 
+Petición/respuesta con token de A y 
+200 OK sobre recurso de B, 
+comparada con la del dueño 
+legítimo y la del anónimo (401). 
+Registra ID probado, código de 
+estado y hash del cuerpo. 
+Token original vs. token 
+manipulado y la respuesta: 
+un 200 OK con el token 
+falso en un endpoint 
+protegido prueba que no se 
+verifica la firma. Pares 
+petición/respuesta con hash.
+ 
+Respuesta del endpoint de 
+depuración con datos sensibles 
+y/o lista de cabeceras faltantes o 
+mal configuradas. Registra 
+endpoint, código de estado y 
+fragmento de la respuesta. 
+ 
+ 
+ 
+
+===== PAGE 10 =====
+
+
+pág. 8 
+ 
+3.5. Mapeo metodológico: Mitre Att&ck 
+Fase de la 
+herramienta
+ 
+Táctica 
+ATT&CK
+ 
+Técnica (ID)
+ 
+Justificación
+ 
+Descubrimiento — 
+mapeo de endpoints
+ 
+Reconnaissance 
+(TA0043) 
+T1595.003:
+ Active Scanning: 
+Wordlist Scanning 
+Enumera rutas de la API con diccionario cuando no 
+hay especificación. 
+Descubrimiento — 
+fingerprinting
+ 
+Reconnaissance 
+(TA0043) 
+T1595.002:
+ Active Scanning: 
+Vulnerability Scanning 
+Sondea cabeceras y configuración para detectar 
+debilidades. 
+Descubrimiento — 
+cosecha de 
+identificadores
+ 
+Reconnaissance 
+(TA0043) 
+T1589:
+ Gather Victim Identity 
+Information 
+Recopila usuarios e IDs de objeto que alimentan las 
+pruebas. 
+Acceso a la API 
+objetivo
+ 
+Initial Access 
+(TA0001) 
+T1190:
+ Exploit Public-Facing 
+Application 
+La API expuesta es el punto de entrada que se 
+audita. 
+BOLA — 
+enumeración de 
+objetos (API1)
+ 
+Discovery 
+(TA0007) 
+T1087:
+ Account Discovery Recorre identificadores de objeto/usuario para 
+hallar recursos ajenos. 
+BOLA — acceso 
+cruzado (API1)
+ 
+Collection 
+(TA0009) 
+T1213: 
+Data from Information 
+Repositories 
+Obtiene datos de otros usuarios por autorización 
+rota. 
+Broken Auth — 
+fuerza bruta (API2)
+ 
+Credential 
+Access 
+(TA0006) 
+T1110:
+ Brute Force Prueba credenciales y mide la ausencia de bloqueo 
+en el login. 
+Broken Auth — 
+falsificar JWT 
+(API2)
+ 
+Credential 
+Access 
+(TA0006) 
+T1606:
+ Forge Web Credentials 
+(técnica padre). 
+Forja o altera el token de sesión (JWT). Se usa la 
+técnica padre porque las subtécnicas de T1606 
+(.001 Web Cookies y .002 SAML Tokens) no 
+describen un bearer token JWT; el padre encaja sin 
+forzar la analogía. 
+Broken Auth — usar 
+token válido/ajeno 
+(API2)
+ 
+Defense Evasion 
+(TA0005) 
+T1078:
+ Valid Accounts Emplea un token aceptado como si fuera un usuario 
+legítimo. 
+Misconfig — 
+rutas/archivos 
+expuestos (API8)
+ 
+Discovery 
+(TA0007) 
+T1083:
+ File and Directory Discovery 
+Detecta endpoints de debug, swagger o .env 
+accesibles. 
+Misconfig — 
+cuentas por defecto 
+(API8)
+ 
+Initial Access 
+(TA0001) 
+T1078.001:
+ Valid Accounts: Default 
+Accounts 
+Prueba credenciales por defecto que no fueron 
+cambiadas. 
+Misconfig — 
+secretos filtrados 
+(API8)
+ 
+Credential 
+Access 
+(TA0006) 
+T1552.001:
+ Unsecured Credentials: 
+Credentials In Files 
+Localiza secretos expuestos en respuestas o 
+configuración. 
+
+===== PAGE 11 =====
+
+
+pág. 9 
+ 
+3.6. Arquitectura de la herramienta 
+En relación al diagrama, la herramienta se organiza en módulos desacoplados que se 
+comunican mediante estructuras de datos definidas. El diagrama representa su flujo de extremo a 
+extremo: desde la entrada por línea de comandos, el Núcleo (core) carga la configuración y aplica 
+las salvaguardas; una decisión verifica que el objetivo esté en la lista blanca y, de no estarlo, aborta 
+la ejecución. Luego el Descubrimiento (recon) identifica los endpoints y cosecha los 
+identificadores de objeto. El Motor diferencial, alimentado por el Almacén de identidades (usuario 
+legítimo, segundo usuario, anónimo y token falsificado), ejecuta la matriz de endpoint x identidad. 
+Sobre ella actúan las 3 vulnerabilidades escogidas. Cada hallazgo pasa al Generador de 
+contramedidas (mitigación y regla de detección). 
+ 
+Para el desarrollo de la herramienta, se utilizará el lenguaje de programación 
+Go
+, usando solo 
+su biblioteca estándar, porque esta cubre de forma nativa las necesidades del proyecto y permite 
+cumplir la prohibición de librerías externas construyendo cada componente: el cliente HTTP con 
+net/http; los tokens JWT con encoding/base64, cryp
+to/hmac y crypto/sha256 (implementarlos a 
+mano evidencia comprensión del fallo de autenticación); la concurrencia con goroutines, sync y 
+context; la consola con flag; y los re
+portes con encoding/json y html/template. El resultado es un 
+único binario estático, portable y reproducible. 
+ 
+En la herramienta, se invoca desde la consola con el objetivo autorizado y las opciones --
+target, --spec (OpenAPI, opcional), --userA/--userB, --module (bola, auth, misconfig o todos), --
+output y --format (json, html o ambos). La salida es un reporte JSON y/o HTML que, por cada 
+hallazgo, incluye el identificador OWASP/CWE, su severidad y confianza, el par 
+petición/respuesta que lo evidencia, su hash de integridad y la contramedida sugerida. 
+ 
+Se eligió un motor diferencial en lugar de módulos sueltos, porque los fallos de autorización 
+y autenticación solo se observan comparando lo que un usuario puede hacer frente a otro, lo que 
+reduce los falsos positivos. La criptografía del JWT se implementa a mano para comprender el 
+fallo en vez de delegarlo. Los módulos desacoplados se prueban por separado y reparten el trabajo, 
+y las salvaguardas viven en el núcleo, de modo que ningún módulo de ataque se ejecuta sin pasar 
+antes por ellas. 
+
+===== PAGE 12 =====
+
+
+pág. 10 
+ 
+3.7. Entorno de pruebas 
+Tipo de entorno:
+ contenedor Docker (v.
+ 
+29.9.1) desplegado en la máquina local del equipo. 
+Aplicación vulnerable base:
+ VAmPI (
+The Vulnerable API
+, basada en Flask; autor erev0s), una 
+API REST con vulnerabilidades del OWASP API Security Top 10 que incluye un interruptor 
+vulnerable/seguro (variable de entorno vulnerable) para contrastar resultados y reducir falsos 
+positivos/negativos. Repositorio oficial: https://github.com/erev0s/VAmPI (rama master). 
+Imagen oficial de Docker Hub: erev0s/vampi:latest, fijada por digest 
+sha256
+. 
+Lenguaje de la herramienta:
+ Go 
+1.27
+. 
+Endpoints relevantes:
+ BOLA: GET /books/v1/{book}
+; Broken Authentication (JWT)
+: GET 
+/users/v1/me, POST /users/v1/login
+; Security Misconfiguration
+: GET /users/v1/_debug. 
+Recursos requeridos:
+ Docker Engine, aprox. 1 vCPU, 512 MB–1 GB de RAM y el puerto 
+5000
+ 
+libre. 
+Datos de prueba:
+ dos usuarios legítimos (A y B), cada uno con su token y un libro propio 
+con su campo secret, para evidenciar el acceso cruzado del caso BOLA. 
+Repositorio del proyecto:
+ repositorio Git privado del equipo (GitHub/GitLab), con acceso 
+restringido a los integrantes y al docente. 
+ 
+3.8. Componente ético y legal 
+Hardcoding de objetivos: 
+función de validación (lista blanca) que solo permite 
+127.0.0.1, ::1, la subred del laboratorio o los dominios de prueba declarados; resuelve el 
+host y comprueba que la IP resultante pertenezca a la lista (evitando el bypass por DNS 
+rebinding) y aborta cualquier otro destino antes de cargar los módulos de ataque. 
+Banner 
+de advertencia ética: 
+al ejecutarse, la herramienta muestra un descargo de 
+responsabilidad que el usuario debe aceptar de forma explícita antes de lanzar los módulos; 
+la aceptación se registra con marca de tiempo en el log de evidencia. 
+Marco legal: 
+se 
+referencia la Ley Especial contra los Delitos Informáticos de Venezuela, que tipiﬁca el 
+acceso no autorizado a sistemas. 
+Compromiso: 
+se ﬁrma el documento de código de ética 
+y conducta profesional, bajo la ﬁlosofía del hacking ético (White Hat). 
+ 
+
+===== PAGE 13 =====
+
+
+pág. 11 
+ 
+3.9. Organización del equipo de trabajo
+ 
+Roles por integrante: Simón Manjoud (líder técnico): coordina el proyecto y desarrolla el 
+motor diferencial y los oráculos de API1, API2 y API8. Ángel Godón (responsable de 
+reconocimiento e identidades): módulo de descubrimiento (endpoints e ingesta OpenAPI) y 
+almacén de identidades. Axander Chavarri (responsable de contramedidas y reporte): 
+generador de mitigaciones y reglas de detección, y módulo de reporte en JSON/HTML. 
+Gerhard Castro (responsable del entorno de pruebas y aseguramiento de calidad (QA)): 
+despliegue de VAmPI, datos de prueba y validación de los resultados. 
+ 
+Metodología y coordinación: el trabajo se gestiona en un repositorio Git privado con una 
+rama por módulo; cada cambio se integra mediante pull request que requiere la aprobación 
+de al menos dos integrantes antes de fusionarse a la rama principal. La coordinación se 
+realiza en una reunión semanal de sincronización y las tareas se registran como issues del 
+repositorio, de modo que la distribución sea equilibrada y veriﬁcable a través de los 
+commits. 
+ 
+Resolución de conﬂictos: ante un desacuerdo técnico que no se resuelva en la revisión 
+del pull request, decide el líder técnico (Simón Manjoud); si el desacuerdo es de alcance o 
+planiﬁcación, se resuelve por mayoría simple del equipo. El repositorio es privado, con 
+acceso restringido únicamente a los integrantes y al docente de la materia. 
+ 
+ 
+
+===== PAGE 14 =====
+
+
+pág. 12 
+ 
+3.10. Referencias bibliográficas 
+Akamai Technologies. (s.f.). 
+Las 10 principales vulnerabilidades de seguridad de las API según 
+OWASP
+ [Lista de comprobación]. Recuperado el 27 de octubre de 2026, de 
+https://www.akamai.com/content/dam/site/es/documents/brochure/owasp-api-top-10.pdf
+ 
+apisecurity.io. (2022). 
+Issue 203: Optus data breach, API security guide, AuthN/AuthZ 
+vulnerabilities
+. Recuperado el 27 de octubre de 2026, de 
+https://apisecurity.io/issue-203-optus-
+data-breach-api-security-guide-authn-authz-vulnerabilities/
+ 
+Krebs, B. (2023, 19 de enero). 
+New T-Mobile breach affects 37 million accounts
+. 
+KrebsOnSecurity. Recuperado el 27 de octubre de 2026, de 
+https://krebsonsecurity.com/2023/01/new-t-mobile-breach-affects-37-million-accounts/
+ 
+MITRE. (s.f.). 
+ATT&CK Matrix for Enterprise
+. Recuperado el 27 de octubre de 2026, de 
+https://attack.mitre.org/matrices/enterprise/
+ 
+OWASP Foundation. (2023). 
+OWASP API Security Top 10 2023
+. Recuperado el 27 de octubre 
+de 2026, de 
+https://owasp.org/API-Security/editions/2023/en/0x00-toc/
+ 
+OWASP Foundation. (2023). 
+API1:2023 Broken Object Level Authorization
+. OWASP API 
+Security Top 10 2023. Recuperado el 29 de octubre de 2026, de 
+https://owasp.org/API-
+Security/editions/2023/en/0xa1-broken-object-level-authorization/
+ 
+OWASP Foundation. (2023). 
+API2:2023 Broken Authentication
+. OWASP API Security Top 10 
+2023. Recuperado el 29 de octubre de 2026, de 
+https://owasp.org/API-
+Security/editions/2023/en/0xa2-broken-authentication/
+ 
+OWASP Foundation. (2023). 
+API8:2023 Security Misconfiguration
+. OWASP API Security Top 
+10 2023. Recuperado el 29 de octubre de 2026, de
+ https://owasp.org/API-
+Security/editions/2023/en/0xa8-security-misconfiguration/
+ 
+Toulas, B. (2023). 
+T-Mobile says hackers stole data on 37 million customers
+. 
+BleepingComputer. Recuperado el 27 de octubre de 2026, de 
+https://www.bleepingcomputer.com/news/security/t-mobile-says-hackers-stole-data-on-37-
+million-customers/
+ 
+NIST. (2022). CVE-2022-23540 detail. National Vulnerability Database. Recuperado el 28 de 
+octubre de 2026, de 
+https://nvd.nist.gov/vuln/detail/CVE-2022-23540 
+NIST. (2022). CVE-2022-26969 detail. National Vulnerability Database. Recuperado el 28 de 
+octubre de 2026, de 
+https://nvd.nist.gov/vuln/detail/CVE-2022-26969
+ 
+NIST. (2026). CVE-2026-11369 detail. National Vulnerability Database. Recuperado el 28 de 
+octubre de 2026, de 
+https://nvd.nist.gov/vuln/detail/CVE-2026-11369
+ 
+
+===== PAGE 15 =====
+
+
+pág. 13 
+ 
+MITRE. (s.f.). CWE-16: Configuration. Common Weakness Enumeration. Recuperado el 28 de 
+octubre de 2026, de 
+https://cwe.mitre.org/data/definitions/16.html
+ 
+MITRE. (s.f.). CWE-209: Generation of Error Message Containing Sensitive Information. 
+Recuperado el 28 de octubre de 2026, de 
+https://cwe.mitre.org/data/definitions/209.html
+ 
+MITRE. (s.f.). CWE-285: Improper Authorization. Recuperado el 28 de octubre de 2026, de 
+https://cwe.mitre.org/data/definitions/285.html
+ 
+MITRE. (s.f.). CWE-287: Improper Authentication. Recuperado el 28 de octubre de 2026, de 
+https://cwe.mitre.org/data/definitions/287.html
+ 
+MITRE. (s.f.). CWE-307: Improper Restriction of Excessive Authentication Attempts. 
+Recuperado el 28 de octubre de 2026, de 
+https://cwe.mitre.org/data/definitions/307.html
+ 
+MITRE. (s.f.). CWE-347: Improper Verification of Cryptographic Signature. Recuperado el 28 
+de octubre de 2026, de 
+https://cwe.mitre.org/data/definitions/347.html
+ 
+MITRE. (s.f.). CWE-639: Authorization Bypass Through User-Controlled Key. Recuperado el 
+28 de octubre de 2026, de 
+https://cwe.mitre.org/data/definitions/639.html
+ 
+MITRE. (s.f.). CWE-942: Permissive Cross-domain Policy with Untrusted Domains. Recuperado 
+el 28 de octubre de 2026, de 
+https://cwe.mitre.org/data/definitions/942.html
+ 
+GitHub. (2022). jsonwebtoken vulnerable to signature validation bypass due to insecure default 
+algorithm in jwt.verify() (GHSA-qwph-4952-7xr6). GitHub Advisory Database. Recuperado el 
+28 de octubre de 2026, de 
+https://github.com/advisories/GHSA-qwph-4952-7xr6
+ 
+GitHub. (2022). Directus — insecure default value for CORS configuration (GHSA-g27j-74fp-
+xfpr). GitHub Advisory Database. Recuperado el 28 de octubre de 2026, de 
+https://github.com/advisories/GHSA-g27j-74fp-xfpr
+ 
+ 
+ 
+ 
+ 
+ 
+
+===== PAGE 16 =====
+
+
+pág. 14
+ 
+ 
+3.11. Anexos
+ 
+Nota:
+ los diagramas se pueden ver en el siguiente link
+ 
+https://lucid.app/lucidchart/a1362bea-e462-4d17-
+b6e6-65910864d4d1/edit?viewport_loc=-374%2C-
+236%2C1813%2C995%2CuntHIhlledMJ&invitationId=inv_9ba5ca8c-5696-4e68-a11f-0a309cad9a48
+ 
+ 
+Anexo 1. Diagrama de arquitectura de la herramienta
+ 
+
+===== PAGE 17 =====
+
+
+pág. 15
+ 
+ 
+ 
+Anexo 2. Flujo de datos de la herramienta.
+ 
+ 
+============================================================
+ 
+  Chamaleon — Auditor de Seguridad de APIs (OWASP API Top 10)
+ 
+============================================================
+ 
+                 ADVERTENCIA LEGAL Y ETICA
+ 
+ 
+ 
+ Esta herramienta realiza pruebas de seguridad ofensiva
+ 
+ (identificacion y evidencia de vulnerabilidades) UNICAMENTE
+ 
+ sobre objetivos para los que usted posee autorizacion
+ 
+ explicita. Las pruebas son de solo lectura (no destructivas).
+ 
+ 
+ 
+ El uso contra sistemas de terceros SIN autorizacion puede
+ 
+ constituir delito conforme a la Ley Especial contra los
+ 
+ Delitos Informaticos de la Republica Bolivariana de
+ 
+ Venezuela (Gaceta Oficial N.o 37.313 del 30/10/2001), que
+ 
+ tipifica, entre otros, el Acceso indebido (Art. 6) y el
+ 
+ Sabotaje o dano a sistemas (Art. 7).
+ 
+ 
+ 
+ Objetivo autorizado de esta ejecucion : 127.0.0.1 (laboratorio)
+ 
+ Modo de operacion                     : solo lectura / PoC
+ 
+ 
+ 
+ Al continuar, usted declara que:
+ 
+   (1) cuenta con autorizacion para auditar el objetivo;
+ 
+   (2) asume la responsabilidad legal del uso de la herramienta;
+ 
+   (3) usara los resultados con fines de defensa y mejora.
+ 
+ 
+ 
+ Esta aceptacion quedara registrada con fecha y hora.
+ 
+------------------------------------------------------------
+ 
+ Acepta estas condiciones y confirma su autorizacion? [s/N]:
+ 
+============================================================
+ 
+Anexo 3. Banner de advertencia ética (borrador).
+ 
+  
+
+===== PAGE 18 =====
+
+
+pág. 16
+ 
+ 
+Petición de prueba
+ 
+anónimo
+ 
+Usuario 
+A
+ 
+Usuario 
+B
+ 
+Token 
+forjado
+ 
+Veredicto
+ 
+GET /books/v1/{recurso de 
+A}
+ 
+401
+ 
+200
+ 
+200
+ 
+—
+ 
+Correcto
+ 
+GET /books/v1/{recurso de 
+B}  (token de A)
+ 
+401
+ 
+200
+ 
+200 
+(dueño)
+ 
+—
+ 
+BOLA — API1
+ 
+GET /users/v1/me  
+(protegido)
+ 
+401
+ 
+200
+ 
+200
+ 
+200
+ 
+Broken Auth — 
+API2
+ 
+GET /users/v1/_debug
+ 
+200
+ 
+200
+ 
+200
+ 
+—
+ 
+Misconfig — API8
+ 
+Anexo 4. Ejemplo de la matriz de autorización (endpoint x identidad). 
+Lectura: en la fila 2, el 
+Usuario A obtiene 200 sobre un recurso del Usuario B (debería ser 403); en la fila 3, el token 
+forjado con alg:none es aceptado (200) en un endpoint protegido; en la fila 4, un recurso de 
+depuración responde 200 a cualquiera. Cada celda resaltada es la evidencia automática del 
+fallo.
+ 
+ 
+ 
+Anexo 5. Despliegue del laboratorio.
+ 
+  
+
+===== PAGE 19 =====
+
+
+pág. 17
+ 
+ 
+ 
+Anexo 6. Pseudocódigo del riesgo de detección BOLA (Broken Object Level Authorization).
+ 
+ 
+ 

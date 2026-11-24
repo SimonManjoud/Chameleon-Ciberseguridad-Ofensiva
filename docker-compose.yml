@@ -1,0 +1,20 @@
+# docker-compose.yml
+version: '3.8'
+
+services:
+  vampi:
+    image: erev0s/vampi:latest
+    container_name: vampi_lab
+    environment:
+      # El anteproyecto (3.7) exige el interruptor para contrastar resultados
+      - vulnerable=1 
+    ports:
+      # REGLA DE SEGURIDAD §2: Binding exclusivo a localhost.
+      # Prohibido usar "0.0.0.0:5000:5000" o "5000:5000".
+      - "127.0.0.1:5000:5000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/"]
+      interval: 5s
+      timeout: 3s
+      retries: 5

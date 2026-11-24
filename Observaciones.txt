@@ -1,0 +1,9 @@
+Observaciones:
+
+
+
+Entre el objetivo de “Detectar las tres vulnerabilidades seleccionadas a partir del análisis de esas diferencias, asignando a cada hallazgo un nivel de severidad y de confianza” y el objetivo de “Generar automáticamente, por cada vulnerabilidad confirmada, una propuesta de mitigación y una regla de detección que sirva de apoyo a la defensa”, no se observa el correspondiente a la explotación de las vulnerabilidades seleccionadas. Por ejemplo, para confirmar una vulnerabilidad de SQL Injection, se envían ataques controlados (payloads) basados en las reglas o queries de SQL Injection para analizar cómo responde la aplicación (buscando errores de base de datos, comportamientos booleanos o retrasos de tiempo), para exponer la vulnerabilidad se suele inyectar vectores específicos y observar si la respuesta del servidor cambia.
+
+Respecto a las tácticas y técnicas seleccionadas: T1083 es una técnica de post-compromiso en un host (ejecutar dir, ls o find dentro de un sistema ya comprometido), descubrir rutas web como /swagger o /.env desde el exterior mediante peticiones HTTP corresponde a T1595.003 (Wordlist Scanning) bajo Reconnaissance, no a T1083. T1589 se refiere a recolección pasiva/OSINT previa al ataque (buscar correos, nombres o credenciales filtradas de empleados), extraer IDs de objetos (user_id, order_id) directamente de las respuestas JSON de la API durante una prueba activa no es T1589. Si la API filtra secretos en respuestas HTTP (como mensajes de error detallados, cabeceras o JSON de depuración), no es T1552.001, ya que esta sub-técnica se refiere a leer archivos locales en disco. Solo aplicaría si la mala configuración permite descargar directamente archivos de configuración (ej. un .env expuesto).
+
+Faltan detalles técnicos respecto al generador de contramedidas, los cual es un valor agregado al proyecto, pero no se logra identificar en el texto como se va a implementar. 

@@ -1,0 +1,17 @@
+{
+  "bola": {
+    "mitigation": "Validar autorización por objeto en el backend: el usuario autenticado solo debe poder acceder a recursos de su propiedad. Implementar controles tipo: if resource.owner_id != current_user.id: return 403. Usar identificadores no predecibles y auditoría de acceso a objetos.",
+    "detection_rule": "title: Possible BOLA cross-user object access\nstatus: experimental\nlogsource:\n  category: webserver\ndetection:\n  selection:\n    cs-method: GET\n    cs-uri-stem|contains: '/books/v1/'\n    sc-status: 200\n  condition: selection",
+    "rule_format": "sigma"
+  },
+  "auth": {
+    "mitigation": "Rechazar JWT con alg:none. Validar firma con algoritmo explícito, por ejemplo HS256/RS256. No confiar en el header alg enviado por el cliente. Aplicar expiración corta y rotación de claves.",
+    "detection_rule": "title: JWT alg none accepted\nstatus: experimental\nlogsource:\n  category: webserver\ndetection:\n  selection:\n    cs-method: GET\n    cs-uri-stem: '/users/v1/me'\n    sc-status: 200\n  condition: selection",
+    "rule_format": "sigma"
+  },
+  "misconfig": {
+    "mitigation": "Eliminar endpoints de depuración en producción. Desactivar detalles de error internos. Configurar cabeceras de seguridad y restringir CORS. Aplicar revisión de configuración y hardening del framework.",
+    "detection_rule": "title: Exposed debug endpoint\nstatus: experimental\nlogsource:\n  category: webserver\ndetection:\n  selection:\n    cs-method: GET\n    cs-uri-stem|contains: '/_debug'\n    sc-status: 200\n  condition: selection",
+    "rule_format": "sigma"
+  }
+}
