@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Chamaleon",
+          "version": "0.1.0-dev",
+          "informationUri": "https://owasp.org/API-Security/editions/2023/en/0x00-toc/"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "misconfig:headers",
+          "level": "note",
+          "message": {
+            "text": "Falta cabecera de seguridad X-Content-Type-Options"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "http://127.0.0.1:5000/books/v1"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "misconfig:debug-json",
+          "level": "error",
+          "message": {
+            "text": "Endpoint de depuración /users/v1/_debug expone datos sensibles sin autenticación"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "http://127.0.0.1:5000/users/v1/_debug"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "misconfig:swagger",
+          "level": "note",
+          "message": {
+            "text": "Especificación Swagger/OpenAPI expuesta públicamente en /openapi.json"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "http://127.0.0.1:5000/openapi.json"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "auth:weak-secret",
+          "level": "error",
+          "message": {
+            "text": "Broken Authentication confirmada: /me aceptó un JWT re-firmado con una clave HS256 débil de diccionario, suplantando a name1; anónimo rechazado"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "http://127.0.0.1:5000/me"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "bola",
+          "level": "error",
+          "message": {
+            "text": "BOLA confirmada: el token de name1 accedió al recurso bookTitle45 perteneciente a name2 (cuerpo idéntico al del dueño)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "http://127.0.0.1:5000/books/v1/{book_title}"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "bola",
+          "level": "error",
+          "message": {
+            "text": "BOLA confirmada: el token de name1 accedió al recurso bookTitle57 perteneciente a name2 (cuerpo idéntico al del dueño)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "http://127.0.0.1:5000/books/v1/{book_title}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

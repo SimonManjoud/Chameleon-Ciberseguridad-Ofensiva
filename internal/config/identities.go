@@ -34,7 +34,7 @@ func LoadIdentities(ctx context.Context, userA, userB string, api core.TargetCli
 
 	forgedToken := ""
 	if userA != "" {
-		if forgedToken, err = jwt.ForgeNone(map[string]any{"username": userA}); err != nil {
+		if forgedToken, err = jwt.ForgeNone(map[string]any{"username": userA, "sub": userA}); err != nil {
 			return nil, fmt.Errorf("forja de token: %w", err)
 		}
 	}
@@ -85,7 +85,7 @@ func login(ctx context.Context, api core.TargetClient, username, password string
 	if err := json.Unmarshal(body, &out); err != nil {
 		return "", fmt.Errorf("respuesta de login no es JSON: %w", err)
 	}
-	for _, k := range []string{"token", "access_token", "jwt"} {
+	for _, k := range []string{"token", "access_token", "jwt", "auth_token"} {
 		if s, ok := out[k].(string); ok && s != "" {
 			return s, nil
 		}

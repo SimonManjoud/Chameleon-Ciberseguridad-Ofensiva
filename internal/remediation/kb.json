@@ -58,5 +58,11 @@
     "detection_rule": "title: CORS permisivo (Access-Control-Allow-Origin *)\nstatus: experimental\ndescription: Requiere log con campos de cabecera de respuesta o inspección de configuración.\nlogsource:\n  category: application\n  product: api-gateway\ndetection:\n  selection:\n    response_header_access_control_allow_origin: '*'\n  condition: selection\nlevel: medium",
     "rule_format": "sigma",
     "references": ["https://cwe.mitre.org/data/definitions/942.html"]
+  },
+  "auth:weak-secret": {
+    "mitigation": "Usar una clave de firma HMAC aleatoria de >=256 bits, no hardcodeada ni derivable de diccionario. Gestionarla en un gestor de secretos, rotarla periódicamente y rechazar tokens firmados con claves débiles conocidas.",
+    "detection_rule": "title: JWT HS256 firmado con clave débil conocida\nstatus: experimental\ndescription: El webserver no ve la clave; validar en gateway/app si la firma HS256 verifica contra una lista de claves débiles. Pseudocódigo - for k in weak_keys: if hmac_verify(token, k): alert.\nlogsource:\n  category: application\n  product: api-gateway\ndetection:\n  selection:\n    jwt_header_alg: 'HS256'\n    jwt_weak_key_match: true\n  condition: selection\nlevel: high",
+    "rule_format": "sigma",
+    "references": ["https://cwe.mitre.org/data/definitions/326.html"]
   }
 }

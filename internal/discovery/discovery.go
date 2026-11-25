@@ -16,6 +16,8 @@ import (
 const maxSpecBytes = 8 << 20
 const maxJSONDepth = 32
 
+var destructivePaths = map[string]bool{"/createdb": true}
+
 // Load: spec puede ser ruta local o URL http(s). La URL se pide vía TargetClient,
 // de modo que el scope y los presupuestos se aplican también al descubrimiento.
 func Load(ctx context.Context, specPath string, api core.TargetClient) ([]core.Endpoint, error) {
@@ -64,6 +66,7 @@ func DefaultLabEndpoints() []core.Endpoint {
 		{Method: "GET", Path: "/books/v1/{book_title}", Params: []string{"book_title"}, Source: "lab-profile"},
 		{Method: "GET", Path: "/books/v1", Source: "lab-profile"},
 		{Method: "GET", Path: "/users/v1/me", Source: "lab-profile"},
+		{Method: "GET", Path: "/me", Source: "lab-profile"},
 		{Method: "POST", Path: "/users/v1/login", Source: "lab-profile"},
 		{Method: "GET", Path: "/users/v1/_debug", Source: "lab-profile"},
 		{Method: "GET", Path: "/openapi.json", Source: "wordlist"},
@@ -121,6 +124,9 @@ func ParseOpenAPI(data []byte) ([]core.Endpoint, error) {
 	methodSet := map[string]bool{"get": true, "post": true, "put": true, "delete": true, "patch": true, "head": true, "options": true}
 	var endpoints []core.Endpoint
 	for path, itemRaw := range pathsRaw {
+		if destructivePaths[path] {
+			continue
+		}
 		item, ok := itemRaw.(map[string]any)
 		if !ok {
 			continue
@@ -170,18 +176,25 @@ func HarvestBooks(ctx context.Context, api core.TargetClient, ids *core.Identity
 	if resp.StatusCode != http.StatusOK {
 		return nil
 	}
+	type bookItem struct {
+		BookTitle string `json:"book_title"`
+		Owner     string `json:"owner"` // labtarget
+		User      string `json:"user"`  // VAmPI
+	}
 	var doc struct {
-		Books []struct {
-			BookTitle string `json:"book_title"`
-			Owner     string `json:"owner"`
-		} `json:"books"`
+		Lower []bookItem `json:"books"`
+		Upper []bookItem `json:"Books"`
 	}
 	if json.Unmarshal(body, &doc) != nil {
 		return nil
 	}
-	for _, b := range doc.Books {
+	for _, b := range append(doc.Lower, doc.Upper...) {
 		if b.BookTitle == "" {
 			continue
+		}
+		owner := b.Owner
+		if owner == "" {
+			owner = b.User
 		}
 		dup := false
 		for _, r := range ids.Resources {
@@ -194,7 +207,7 @@ func HarvestBooks(ctx context.Context, api core.TargetClient, ids *core.Identity
 			continue
 		}
 		role := core.RoleUserB
-		if b.Owner == ids.UserA.Username {
+		if owner == ids.UserA.Username {
 			role = core.RoleUserA
 		}
 		ids.Resources = append(ids.Resources, core.Resource{Owner: role, Name: "book", Value: b.BookTitle, SensitiveMarker: "secret"})

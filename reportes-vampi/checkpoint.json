@@ -1,0 +1,33 @@
+{
+  "seed": 7,
+  "completed": [
+    "auth|GET|/.env",
+    "auth|GET|/books/v1",
+    "auth|GET|/books/v1/{book_title}",
+    "auth|GET|/me",
+    "auth|GET|/openapi.json",
+    "auth|GET|/swagger.json",
+    "auth|GET|/users/v1/_debug",
+    "auth|GET|/users/v1/me",
+    "auth|POST|/users/v1/login",
+    "bola|GET|/.env",
+    "bola|GET|/books/v1",
+    "bola|GET|/books/v1/{book_title}",
+    "bola|GET|/me",
+    "bola|GET|/openapi.json",
+    "bola|GET|/swagger.json",
+    "bola|GET|/users/v1/_debug",
+    "bola|GET|/users/v1/me",
+    "bola|POST|/users/v1/login",
+    "misconfig|GET|/.env",
+    "misconfig|GET|/books/v1",
+    "misconfig|GET|/books/v1/{book_title}",
+    "misconfig|GET|/me",
+    "misconfig|GET|/openapi.json",
+    "misconfig|GET|/swagger.json",
+    "misconfig|GET|/users/v1/_debug",
+    "misconfig|GET|/users/v1/me",
+    "misconfig|POST|/users/v1/login"
+  ],
+  "updated_at": "2026-11-25T10:57:12.0500042-04:00"
+}
