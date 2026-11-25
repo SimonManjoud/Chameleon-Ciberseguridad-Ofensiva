@@ -13,6 +13,7 @@ import (
 	"github.com/chamaleon/audit-tool/internal/jwt"
 )
 
+// LoadIdentities: secretos SOLO por entorno (R8). Nunca por flags.
 func LoadIdentities(ctx context.Context, userA, userB string, api core.TargetClient) (*core.IdentityStore, error) {
 	tokenA := os.Getenv("CHAMALEON_TOKEN_A")
 	tokenB := os.Getenv("CHAMALEON_TOKEN_B")
@@ -21,22 +22,19 @@ func LoadIdentities(ctx context.Context, userA, userB string, api core.TargetCli
 
 	var err error
 	if tokenA == "" && passA != "" && userA != "" {
-		tokenA, err = login(ctx, api, userA, passA)
-		if err != nil {
+		if tokenA, err = login(ctx, api, userA, passA); err != nil {
 			return nil, fmt.Errorf("login userA: %w", err)
 		}
 	}
 	if tokenB == "" && passB != "" && userB != "" {
-		tokenB, err = login(ctx, api, userB, passB)
-		if err != nil {
+		if tokenB, err = login(ctx, api, userB, passB); err != nil {
 			return nil, fmt.Errorf("login userB: %w", err)
 		}
 	}
 
 	forgedToken := ""
 	if userA != "" {
-		forgedToken, err = jwt.ForgeNone(map[string]any{"username": userA})
-		if err != nil {
+		if forgedToken, err = jwt.ForgeNone(map[string]any{"username": userA}); err != nil {
 			return nil, fmt.Errorf("forja de token: %w", err)
 		}
 	}
@@ -48,73 +46,49 @@ func LoadIdentities(ctx context.Context, userA, userB string, api core.TargetCli
 		Forged: &core.Identity{Role: core.RoleForged, Username: userA, Token: forgedToken},
 	}
 
-	bookA := os.Getenv("CHAMALEON_BOOK_A")
-	bookB := os.Getenv("CHAMALEON_BOOK_B")
 	marker := os.Getenv("CHAMALEON_SENSITIVE_MARKER")
 	if marker == "" {
 		marker = "secret"
 	}
-
-	if bookA != "" {
-		ids.Resources = append(ids.Resources, core.Resource{
-			Owner:           core.RoleUserA,
-			Name:            "book",
-			Value:           bookA,
-			SensitiveMarker: marker,
-		})
+	if v := os.Getenv("CHAMALEON_BOOK_A"); v != "" {
+		ids.Resources = append(ids.Resources, core.Resource{Owner: core.RoleUserA, Name: "book", Value: v, SensitiveMarker: marker})
 	}
-	if bookB != "" {
-		ids.Resources = append(ids.Resources, core.Resource{
-			Owner:           core.RoleUserB,
-			Name:            "book",
-			Value:           bookB,
-			SensitiveMarker: marker,
-		})
+	if v := os.Getenv("CHAMALEON_BOOK_B"); v != "" {
+		ids.Resources = append(ids.Resources, core.Resource{Owner: core.RoleUserB, Name: "book", Value: v, SensitiveMarker: marker})
 	}
-
 	return ids, nil
 }
 
 func login(ctx context.Context, api core.TargetClient, username, password string) (string, error) {
-	payload, err := json.Marshal(map[string]string{
-		"username": username,
-		"password": password,
-	})
+	payload, err := json.Marshal(map[string]string{"username": username, "password": password})
 	if err != nil {
 		return "", err
 	}
-
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, api.BaseURL()+"/users/v1/login", bytes.NewReader(payload))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := api.Do(ctx, req)
+	resp, err := api.Do(ctx, req) // POST: el Proxy NUNCA lo reintenta (R3).
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, api.MaxBodyBytes()))
 	if err != nil {
 		return "", err
 	}
-
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", fmt.Errorf("status %d en login", resp.StatusCode)
 	}
-
 	var out map[string]any
 	if err := json.Unmarshal(body, &out); err != nil {
-		return "", fmt.Errorf("respuesta de login no es JSON válido: %w", err)
+		return "", fmt.Errorf("respuesta de login no es JSON: %w", err)
 	}
-
 	for _, k := range []string{"token", "access_token", "jwt"} {
 		if s, ok := out[k].(string); ok && s != "" {
 			return s, nil
 		}
 	}
-
 	return "", fmt.Errorf("token no encontrado en respuesta de login")
 }

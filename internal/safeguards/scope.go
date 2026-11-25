@@ -8,84 +8,102 @@ import (
 	"strings"
 )
 
-// Scope: allowlist estricta (§3.8). Valida el host Y la IP resuelta,
-// y fija (pin) la IP para el dial => sin bypass por DNS rebinding.
+// Scope: allowlist estricta. Valida host Y IP resuelta, y fija (pin) la IP.
+// SensitiveCIDRs NUNCA se pueden autorizar; DeniedCIDRs solo con --allow-cidr.
 type Scope struct {
-	AllowedHosts map[string]bool
-	AllowedCIDRs []*net.IPNet
-	DeniedCIDRs  []*net.IPNet
+	AllowedHosts   map[string]bool
+	AllowedCIDRs   []*net.IPNet
+	DeniedCIDRs    []*net.IPNet
+	SensitiveCIDRs []*net.IPNet
 }
 
-// DefaultLabScope: solo laboratorio por defecto.
 func DefaultLabScope() *Scope {
 	s := &Scope{AllowedHosts: map[string]bool{"127.0.0.1": true, "localhost": true, "::1": true}}
-	for _, c := range []string{
-		"169.254.0.0/16",                                // link-local + metadata (cloud)
-		"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", // RFC1918 salvo autorización explícita
-		"fc00::/7", "::1/128", // ULA + loopback fuera de laboratorio
-	} {
+	for _, c := range []string{"169.254.0.0/16", "fe80::/10"} {
+		_, cidr, _ := net.ParseCIDR(c)
+		s.SensitiveCIDRs = append(s.SensitiveCIDRs, cidr)
+	}
+	for _, c := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"} {
 		_, cidr, _ := net.ParseCIDR(c)
 		s.DeniedCIDRs = append(s.DeniedCIDRs, cidr)
 	}
 	return s
 }
 
-// ResolveAndValidate devuelve la IP fijada a usar en el dial.
+// AllowCIDR autoriza explícitamente un rango (queda registrado en el reporte).
+func (s *Scope) AllowCIDR(cidr string) error {
+	_, n, err := net.ParseCIDR(cidr)
+	if err != nil {
+		return fmt.Errorf("CIDR inválido %q: %w", cidr, err)
+	}
+	for _, sens := range s.SensitiveCIDRs {
+		if sens.Contains(n.IP) || n.Contains(sens.IP) {
+			return fmt.Errorf("no se puede autorizar un rango sensible: %s", cidr)
+		}
+	}
+	s.AllowedCIDRs = append(s.AllowedCIDRs, n)
+	return nil
+}
+
 func (s *Scope) ResolveAndValidate(ctx context.Context, rawURL string) (net.IP, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, fmt.Errorf("url inválida: %w", err)
 	}
-	host := u.Hostname()
-	if !s.hostAllowed(host) {
-		return nil, fmt.Errorf("host %q fuera del scope autorizado (exit 2)", host)
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, fmt.Errorf("esquema no permitido: %s", u.Scheme)
 	}
-	// Resolver con ctx para cancelación.
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if !s.hostAllowed(host) {
+		return nil, fmt.Errorf("host %q fuera del scope autorizado", host)
+	}
+	if ip := net.ParseIP(host); ip != nil { // IP literal: sin DNS, sin TOCTOU.
+		if err := s.checkIP(ip); err != nil {
+			return nil, err
+		}
+		return ip, nil
+	}
 	res := net.Resolver{}
 	ips, err := res.LookupIPAddr(ctx, host)
 	if err != nil {
 		return nil, fmt.Errorf("resolución de %q: %w", host, err)
 	}
 	for _, ipa := range ips {
-		ip := ipa.IP
-		if s.ipDenied(ip) {
-			return nil, fmt.Errorf("IP resuelta %s bloqueada por denylist (metadata/rangos sensibles)", ip)
-		}
-		if s.ipAllowed(ip) || ip.IsLoopback() { // loopback permitido SOLO si está en allowlist
-			if s.hostAllowed(host) {
-				return ip, nil // pin de IP: el dial usará esta IP, no el hostname
-			}
+		if err := s.checkIP(ipa.IP); err == nil {
+			return ipa.IP, nil
 		}
 	}
 	return nil, fmt.Errorf("ninguna IP resuelta de %q está autorizada", host)
 }
 
+func (s *Scope) checkIP(ip net.IP) error {
+	for _, c := range s.SensitiveCIDRs {
+		if c.Contains(ip) {
+			return fmt.Errorf("IP %s en rango sensible (metadata/link-local): bloqueada", ip)
+		}
+	}
+	if ip.IsLoopback() { // loopback = laboratorio; el host ya pasó la allowlist.
+		return nil
+	}
+	for _, c := range s.AllowedCIDRs {
+		if c.Contains(ip) {
+			return nil
+		}
+	}
+	for _, c := range s.DeniedCIDRs {
+		if c.Contains(ip) {
+			return fmt.Errorf("IP %s bloqueada (RFC1918/ULA sin autorización; use --allow-cidr)", ip)
+		}
+	}
+	return fmt.Errorf("IP %s fuera de la allowlist de laboratorio", ip)
+}
+
 func (s *Scope) hostAllowed(h string) bool {
-	h = strings.ToLower(strings.TrimSuffix(h, "."))
 	if s.AllowedHosts[h] {
 		return true
 	}
-	// wildcard *.dominio (R8-ext)
 	for a := range s.AllowedHosts {
 		if strings.HasPrefix(a, "*.") && strings.HasSuffix(h, a[1:]) {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *Scope) ipAllowed(ip net.IP) bool {
-	for _, c := range s.AllowedCIDRs {
-		if c.Contains(ip) {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *Scope) ipDenied(ip net.IP) bool {
-	for _, c := range s.DeniedCIDRs {
-		if c.Contains(ip) {
 			return true
 		}
 	}

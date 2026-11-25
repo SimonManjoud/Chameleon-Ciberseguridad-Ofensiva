@@ -4,9 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +20,7 @@ import (
 	"github.com/chamaleon/audit-tool/internal/core"
 	"github.com/chamaleon/audit-tool/internal/discovery"
 	"github.com/chamaleon/audit-tool/internal/evidence"
+	"github.com/chamaleon/audit-tool/internal/metrics"
 	"github.com/chamaleon/audit-tool/internal/remediation"
 	"github.com/chamaleon/audit-tool/internal/report"
 	"github.com/chamaleon/audit-tool/internal/safeguards"
@@ -35,11 +40,239 @@ type Options struct {
 	MaxRequests int64
 	MaxDuration time.Duration
 	Acceptance  time.Time
+	Intrusive   bool
+	FailOn      string
+	DryRun      bool
+	Resume      bool
+	Baseline    string
+	AllowCIDRs  []string
+	Workers     int
+}
+
+type job struct {
+	key      string
+	ep       core.Endpoint
+	ch       core.Check
+	enqueued time.Time
+}
+
+type jobResult struct {
+	job       job
+	findings  []core.Finding
+	err       error
+	queueWait time.Duration
+	runTime   time.Duration
+}
+
+// executeJobs: worker pool ACOTADO con colas acotadas y backpressure (R1).
+// Goroutines vivas = workers + productor + cerrador. Nunca una por endpoint.
+func executeJobs(ctx context.Context, jobs []job, workers int, api core.TargetClient, ids *core.IdentityStore) <-chan jobResult {
+	if workers <= 0 {
+		workers = 4
+	}
+	jobsCh := make(chan job, workers*2)
+	results := make(chan jobResult, workers*2)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range jobsCh {
+				if ctx.Err() != nil {
+					results <- jobResult{job: j, err: ctx.Err()}
+					continue
+				}
+				start := time.Now()
+				fs, err := j.ch.Run(ctx, api, j.ep, ids)
+				results <- jobResult{job: j, findings: fs, err: err, queueWait: start.Sub(j.enqueued), runTime: time.Since(start)}
+			}
+		}()
+	}
+	go func() {
+		defer close(jobsCh)
+		for _, j := range jobs {
+			select {
+			case jobsCh <- j:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	go func() { wg.Wait(); close(results) }()
+	return results
+}
+
+type checkpoint struct {
+	Seed      int64     `json:"seed"`
+	Completed []string  `json:"completed"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func loadCheckpoint(path string) (*checkpoint, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("no hay checkpoint en %s: %w", path, err)
+	}
+	var cp checkpoint
+	if err := json.Unmarshal(b, &cp); err != nil {
+		return nil, err
+	}
+	return &cp, nil
+}
+
+func writeCheckpoint(path string, cp checkpoint) error {
+	sort.Strings(cp.Completed)
+	b, err := json.MarshalIndent(cp, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func activeChecks(module string, intrusive bool) []core.Check {
+	var out []core.Check
+	for _, ch := range checks.NewSuite(module).Checks() {
+		if ch.Intrusive() && !intrusive {
+			continue // §2: intrusivos solo con flag explícito
+		}
+		out = append(out, ch)
+	}
+	return out
+}
+
+func parseFormats(format string) []string {
+	format = strings.ToLower(format)
+	if strings.Contains(format, "all") {
+		return []string{"json", "html", "sarif", "junit"}
+	}
+	var out []string
+	for _, f := range strings.Split(format, ",") {
+		switch f = strings.TrimSpace(f); f {
+		case "json", "html", "sarif", "junit":
+			out = append(out, f)
+		}
+	}
+	if len(out) == 0 {
+		out = []string{"json"}
+	}
+	return out
+}
+
+func validateIdentities(active []core.Check, ids *core.IdentityStore) error {
+	for _, ch := range active {
+		switch ch.ID() {
+		case "bola":
+			if ids.UserA == nil || ids.UserA.Token == "" || ids.UserB == nil || ids.UserB.Token == "" {
+				return fmt.Errorf("identidades incompletas para BOLA: configure CHAMALEON_TOKEN_A/B o CHAMALEON_PASSWORD_A/B (secretos solo por entorno)")
+			}
+		case "auth":
+			if ids.UserA == nil || ids.UserA.Token == "" {
+				return fmt.Errorf("identidad A incompleta para auth: configure CHAMALEON_TOKEN_A o CHAMALEON_PASSWORD_A")
+			}
+		}
+	}
+	return nil
+}
+
+func needsResources(active []core.Check) bool {
+	for _, ch := range active {
+		if ch.ID() == "bola" {
+			return true
+		}
+	}
+	return false
+}
+
+func severityRank(s core.Severity) int {
+	switch s {
+	case core.SeverityCritical:
+		return 4
+	case core.SeverityHigh:
+		return 3
+	case core.SeverityMedium:
+		return 2
+	default:
+		return 1
+	}
+}
+
+func shortHash(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:8])
+}
+
+func toolVersion() string {
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		return bi.Main.Version
+	}
+	return "0.1.0-dev"
+}
+
+func dryRun(opts Options, active []core.Check, formats []string) (int, error) {
+	type planCheck struct {
+		ID        string `json:"id"`
+		OWASP     string `json:"owasp"`
+		Intrusive bool   `json:"intrusive"`
+	}
+	plan := struct {
+		Mode             string      `json:"mode"`
+		Target           string      `json:"target"`
+		Module           string      `json:"module"`
+		Checks           []planCheck `json:"checks"`
+		IntrusiveEnabled bool        `json:"intrusive_enabled"`
+		Formats          []string    `json:"formats"`
+		Output           string      `json:"output"`
+		Seed             int64       `json:"seed"`
+		Workers          int         `json:"workers"`
+		Budgets          struct {
+			MaxRequests int64   `json:"max_requests"`
+			MaxDuration string  `json:"max_duration"`
+			RateRPS     float64 `json:"rate_rps"`
+		} `json:"budgets"`
+		Scope struct {
+			AllowedHosts []string `json:"allowed_hosts"`
+			AllowedCIDRs []string `json:"allowed_cidrs"`
+		} `json:"scope"`
+	}{
+		Mode: "dry-run", Target: opts.Target, Module: opts.Module,
+		IntrusiveEnabled: opts.Intrusive, Formats: formats, Output: opts.Output,
+		Seed: opts.Seed, Workers: opts.Workers,
+	}
+	plan.Budgets.MaxRequests = opts.MaxRequests
+	plan.Budgets.MaxDuration = opts.MaxDuration.String()
+	plan.Budgets.RateRPS = opts.RateRPS
+	plan.Scope.AllowedHosts = []string{"127.0.0.1", "localhost", "::1"}
+	plan.Scope.AllowedCIDRs = opts.AllowCIDRs
+	for _, ch := range active {
+		plan.Checks = append(plan.Checks, planCheck{ch.ID(), ch.OWASP(), ch.Intrusive()})
+	}
+	b, _ := json.MarshalIndent(plan, "", "  ")
+	fmt.Println(string(b)) // stdout = datos (R9); sin DNS ni red
+	return 0, nil
+}
+
+func loadBaselineKeys(path string) (map[string]bool, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var vd report.ViewData
+	if err := json.Unmarshal(b, &vd); err != nil {
+		return nil, err
+	}
+	keys := map[string]bool{}
+	for _, f := range vd.Findings {
+		keys[f.DedupKey()] = true
+	}
+	return keys, nil
 }
 
 func Run(ctx context.Context, opts Options) (int, error) {
 	started := time.Now()
-
 	if opts.Output == "" {
 		opts.Output = "reports"
 	}
@@ -49,6 +282,12 @@ func Run(ctx context.Context, opts Options) (int, error) {
 	if opts.Seed == 0 {
 		opts.Seed = 1
 	}
+	if opts.Workers <= 0 {
+		opts.Workers = 4
+	}
+	if opts.FailOn == "" {
+		opts.FailOn = "low"
+	}
 	if opts.MaxDuration > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, opts.MaxDuration)
@@ -56,6 +295,20 @@ func Run(ctx context.Context, opts Options) (int, error) {
 	}
 
 	scope := safeguards.DefaultLabScope()
+	for _, c := range opts.AllowCIDRs {
+		if err := scope.AllowCIDR(c); err != nil {
+			return 2, fmt.Errorf("scope: %w", err)
+		}
+	}
+	active := activeChecks(opts.Module, opts.Intrusive)
+	formats := parseFormats(opts.Format)
+
+	if opts.DryRun {
+		return dryRun(opts, active, formats)
+	}
+	if len(active) == 0 {
+		return 2, fmt.Errorf("el módulo %q no tiene checks activos: BOLA y auth son intrusivos y requieren --intrusive", opts.Module)
+	}
 
 	tcfg := transport.DefaultConfig(opts.Seed)
 	if opts.RateRPS > 0 {
@@ -64,120 +317,196 @@ func Run(ctx context.Context, opts Options) (int, error) {
 	if opts.MaxRequests > 0 {
 		tcfg.MaxRequests = opts.MaxRequests
 	}
-
 	client, err := transport.NewClient(ctx, opts.Target, scope, tcfg)
 	if err != nil {
 		return 2, fmt.Errorf("transporte: %w", err)
 	}
-
-	endpoints, err := discovery.Load(ctx, opts.Spec)
+	endpoints, err := discovery.Load(ctx, opts.Spec, client)
 	if err != nil {
 		return 2, fmt.Errorf("descubrimiento: %w", err)
 	}
-
 	ids, err := config.LoadIdentities(ctx, opts.UserA, opts.UserB, client)
 	if err != nil {
 		return 2, fmt.Errorf("identidades: %w", err)
 	}
+	if err := validateIdentities(active, ids); err != nil {
+		return 2, err
+	}
+	if needsResources(active) && len(ids.Resources) == 0 {
+		if err := discovery.HarvestBooks(ctx, client, ids); err != nil {
+			fmt.Fprintf(os.Stderr, "[warn] cosecha de identificadores: %v\n", err)
+		}
+		if len(ids.ResourceByOwner(core.RoleUserB)) == 0 {
+			return 2, fmt.Errorf("BOLA requiere recursos del usuario B: defina CHAMALEON_BOOK_B o exponga GET /books/v1")
+		}
+	}
 
-	suite := checks.NewSuite(opts.Module)
-
-	sink, err := evidence.NewSink(filepath.Join(opts.Output, "findings.ndjson"))
+	ndjsonPath := filepath.Join(opts.Output, "findings.ndjson")
+	cpPath := filepath.Join(opts.Output, "checkpoint.json")
+	completed := map[string]bool{}
+	if opts.Resume {
+		cp, err := loadCheckpoint(cpPath)
+		if err != nil {
+			return 2, fmt.Errorf("resume: %w", err)
+		}
+		if cp.Seed != opts.Seed {
+			return 2, fmt.Errorf("resume: seed distinta (%d vs %d); use la misma seed", cp.Seed, opts.Seed)
+		}
+		for _, k := range cp.Completed {
+			completed[k] = true
+		}
+	} else {
+		_ = os.Remove(ndjsonPath)
+		_ = os.Remove(cpPath)
+	}
+	sink, err := evidence.NewSink(ndjsonPath)
 	if err != nil {
 		return 2, fmt.Errorf("evidencia: %w", err)
 	}
-	defer sink.Close()
-
 	rem, err := remediation.NewGenerator()
 	if err != nil {
 		return 2, fmt.Errorf("contramedidas: %w", err)
 	}
 
-	scanID := shortHash(fmt.Sprintf("%s|%d|%s", opts.Target, opts.Seed, started.Format(time.RFC3339)))
-
-	var (
-		mu       sync.Mutex
-		wg       sync.WaitGroup
-		findings []core.Finding
-	)
-
-	sem := make(chan struct{}, 4)
-
+	// R10: scanID determinista (sin reloj) ⇒ IDs y baseline reproducibles.
+	scanID := shortHash(fmt.Sprintf("%s|%d|%s|%s", opts.Target, opts.Seed, opts.Module, remediation.RulesetVersion))
+	var jobs []job
+	now := time.Now()
 	for _, ep := range endpoints {
-		for _, ch := range suite.Checks() {
-			wg.Add(1)
-			go func(ep core.Endpoint, ch core.Check) {
-				defer wg.Done()
-
-				select {
-				case sem <- struct{}{}:
-					defer func() { <-sem }()
-				case <-ctx.Done():
-					return
-				}
-
-				fs, err := ch.Run(ctx, client, ep, ids)
-				if err != nil {
-					fmt.Fprintf(os.Stderr, "[warn] check %s en %s: %v\n", ch.ID(), ep.Path, err)
-					return
-				}
-
-				for i := range fs {
-					fs[i].ScanID = scanID
-					fs[i].ID = shortHash(fmt.Sprintf("%s|%s|%s|%s", fs[i].CheckID, fs[i].Endpoint.Path, fs[i].Summary, fs[i].Timestamp.Format(time.RFC3339Nano)))
-
-					if err := rem.Generate(&fs[i]); err != nil {
-						fmt.Fprintf(os.Stderr, "[warn] remediación para %s: %v\n", fs[i].ID, err)
-					}
-
-					if err := sink.Write(ctx, fs[i]); err != nil {
-						fmt.Fprintf(os.Stderr, "[warn] escritura de evidencia: %v\n", err)
-					}
-
-					mu.Lock()
-					findings = append(findings, fs[i])
-					mu.Unlock()
-				}
-			}(ep, ch)
+		for _, ch := range active {
+			key := ch.ID() + "|" + ep.Method + "|" + ep.Path
+			if completed[key] {
+				continue
+			}
+			jobs = append(jobs, job{key: key, ep: ep, ch: ch, enqueued: now})
 		}
 	}
+	fmt.Fprintf(os.Stderr, "[scan] objetivo=%s checks=%d jobs=%d workers=%d intrusivo=%v\n",
+		opts.Target, len(active), len(jobs), opts.Workers, opts.Intrusive)
 
-	wg.Wait()
+	runCtx, runCancel := context.WithCancel(ctx)
+	defer runCancel()
+	results := executeJobs(runCtx, jobs, opts.Workers, client, ids)
+
+	seen := map[string]bool{}
+	var queueSamples, runSamples []float64
+	budgetHit := false
+	for res := range results {
+		if res.err != nil {
+			if errors.Is(res.err, transport.ErrBudgetExceeded) {
+				if !budgetHit {
+					fmt.Fprintln(os.Stderr, "[scan] presupuesto de peticiones alcanzado; deteniendo")
+					budgetHit = true
+				}
+				runCancel()
+				continue
+			}
+			if runCtx.Err() == nil {
+				fmt.Fprintf(os.Stderr, "[warn] check %s en %s: %v\n", res.job.ch.ID(), res.job.ep.Path, res.err)
+			}
+			continue
+		}
+		completed[res.job.key] = true
+		queueSamples = append(queueSamples, float64(res.queueWait.Microseconds())/1000.0)
+		runSamples = append(runSamples, float64(res.runTime.Microseconds())/1000.0)
+		for _, f := range res.findings {
+			key := f.DedupKey()
+			if seen[key] {
+				continue // R12: dedup con clave estable
+			}
+			seen[key] = true
+			f.ScanID = scanID
+			f.ID = shortHash(key)
+			f.Intrusive = res.job.ch.Intrusive()
+			if err := rem.Generate(&f); err != nil {
+				fmt.Fprintf(os.Stderr, "[warn] contramedida %s: %v\n", f.CheckID, err)
+			}
+			if err := sink.Write(runCtx, f); err != nil {
+				return 2, fmt.Errorf("evidencia: %w", err)
+			}
+		}
+	}
 	_ = sink.Flush()
+	_ = sink.Close()
 
+	cp := checkpoint{Seed: opts.Seed, UpdatedAt: time.Now()}
+	for k := range completed {
+		cp.Completed = append(cp.Completed, k)
+	}
+	if err := writeCheckpoint(cpPath, cp); err != nil {
+		return 2, fmt.Errorf("checkpoint: %w", err)
+	}
+
+	// R2: el reporte se arma LEYENDO el NDJSON, no un slice acumulado en la corrida.
+	findings, err := evidence.ReadFindings(ndjsonPath)
+	if err != nil {
+		return 2, fmt.Errorf("lectura de evidencia: %w", err)
+	}
+
+	if opts.Baseline != "" {
+		known, err := loadBaselineKeys(opts.Baseline)
+		if err != nil {
+			return 2, fmt.Errorf("baseline: %w", err)
+		}
+		for i := range findings {
+			if known[findings[i].DedupKey()] {
+				findings[i].Known = true
+			}
+		}
+	}
+	newCount := 0
+	for _, f := range findings {
+		if !f.Known {
+			newCount++
+		}
+	}
+
+	qp50, qp95, qp99 := metrics.Summarize(queueSamples)
+	rp50, rp95, rp99 := metrics.Summarize(runSamples)
+	st := client.Stats()
 	meta := report.Meta{
-		Tool:            "Chamaleon",
-		RulesetVersion:  "2026.11",
-		Target:          opts.Target,
-		StartedAt:       started,
-		FinishedAt:      time.Now(),
-		AcceptanceStamp: opts.Acceptance,
-		Seed:            opts.Seed,
+		Tool: "Chamaleon", ToolVersion: toolVersion(), RulesetVersion: remediation.RulesetVersion,
+		Target: opts.Target, StartedAt: started, FinishedAt: time.Now(),
+		AcceptanceStamp: opts.Acceptance, Seed: opts.Seed, Intrusive: opts.Intrusive,
+		AllowedCIDRs: opts.AllowCIDRs,
+		Metrics: &report.Metrics{
+			Jobs: len(jobs), Findings: len(findings), NewFindings: newCount,
+			QueueWaitP50Ms: qp50, QueueWaitP95Ms: qp95, QueueWaitP99Ms: qp99,
+			CheckRunP50Ms: rp50, CheckRunP95Ms: rp95, CheckRunP99Ms: rp99,
+			Requests: st.Requests, Attempts: st.Attempts, Retries: st.Retries, BreakerRejects: st.BreakerRejects,
+		},
 	}
-
-	format := strings.ToLower(opts.Format)
-	if strings.Contains(format, "json") {
-		if err := report.WriteJSON(opts.Output, meta, findings); err != nil {
-			return 2, fmt.Errorf("reporte json: %w", err)
+	for _, f := range formats {
+		var werr error
+		switch f {
+		case "json":
+			werr = report.WriteJSON(opts.Output, meta, findings)
+		case "html":
+			werr = report.WriteHTML(opts.Output, meta, findings)
+		case "sarif":
+			werr = report.WriteSARIF(opts.Output, meta, findings)
+		case "junit":
+			werr = report.WriteJUnit(opts.Output, meta, findings)
+		}
+		if werr != nil {
+			return 2, fmt.Errorf("reporte %s: %w", f, werr)
 		}
 	}
-	if strings.Contains(format, "html") {
-		if err := report.WriteHTML(opts.Output, meta, findings); err != nil {
-			return 2, fmt.Errorf("reporte html: %w", err)
-		}
-	}
-
 	if err := report.WriteManifest(opts.Output); err != nil {
 		return 2, fmt.Errorf("manifest: %w", err)
 	}
 
-	if len(findings) > 0 {
-		return 1, nil
+	code := 0
+	if opts.FailOn != "none" {
+		threshold := severityRank(core.Severity(opts.FailOn))
+		for _, f := range findings {
+			if !f.Known && severityRank(f.Severity) >= threshold {
+				code = 1
+				break
+			}
+		}
 	}
-	return 0, nil
-}
-
-func shortHash(s string) string {
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:8])
+	summary, _ := json.Marshal(map[string]any{"findings": len(findings), "new": newCount, "exit_code": code, "output": opts.Output})
+	fmt.Println(string(summary)) // stdout limpio para piping (R9)
+	return code, nil
 }

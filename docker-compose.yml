@@ -1,20 +1,17 @@
-# docker-compose.yml
-version: '3.8'
-
 services:
   vampi:
+    # Fijar por digest (anteproyecto §3.7): obtener con
+    #   docker inspect --format='{{index .RepoDigests 0}}' erev0s/vampi:latest
+    # y reemplazar la línea siguiente por image: erev0s/vampi@sha256:<digest-real>
     image: erev0s/vampi:latest
     container_name: vampi_lab
     environment:
-      # El anteproyecto (3.7) exige el interruptor para contrastar resultados
-      - vulnerable=1 
+      - vulnerable=1
     ports:
-      # REGLA DE SEGURIDAD §2: Binding exclusivo a localhost.
-      # Prohibido usar "0.0.0.0:5000:5000" o "5000:5000".
-      - "127.0.0.1:5000:5000"
+      - "127.0.0.1:5000:5000"   # SOLO localhost (§2)
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5000/"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/')"]
       interval: 5s
       timeout: 3s
       retries: 5

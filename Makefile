@@ -1,23 +1,29 @@
-BIN := bin/chamaleon
-
-.PHONY: lab-up lab-down build test e2e clean
-
-lab-up:
-	docker compose up -d
-	@echo "Esperando VAmPI en 127.0.0.1:5000..."
-	@until curl -sf http://127.0.0.1:5000/ >/dev/null 2>&1; do sleep 1; done
-	@echo "Laboratorio listo."
-
-lab-down:
-	docker compose down
+.PHONY: build test race vet cross lab e2e clean
 
 build:
-	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o $(BIN) ./cmd/audit
+	CGO_ENABLED=0 go build -o bin/chamaleon ./cmd/audit
+	CGO_ENABLED=0 go build -o bin/labtarget ./cmd/labtarget
 
 test:
-	go vet ./... && go test -race ./...
+	go test ./...
 
-e2e: lab-up build
-	./$(BIN) --target http://127.0.0.1:5000 --module all \
-	  --userA $$VAMPI_USER_A --userB $$VAMPI_USER_B \
-	  --output reports/run1 --format json,html --non-interactive
+race:
+	go test -race ./...
+
+vet:
+	go vet ./...
+
+cross:
+	CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -o bin/chamaleon-linux-amd64   ./cmd/audit
+	CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -o bin/chamaleon-linux-arm64   ./cmd/audit
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o bin/chamaleon-windows-amd64.exe ./cmd/audit
+	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -o bin/chamaleon-windows-arm64.exe ./cmd/audit
+
+lab:
+	go run ./cmd/labtarget
+
+e2e:
+	go test ./tests/e2e/...
+
+clean:
+	rm -rf bin reports

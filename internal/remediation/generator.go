@@ -4,6 +4,8 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"strings"
+	"text/template"
 
 	"github.com/chamaleon/audit-tool/internal/core"
 )
@@ -11,15 +13,17 @@ import (
 //go:embed kb.json
 var kbData []byte
 
+// RulesetVersion viaja a cada reporte (R10).
+const RulesetVersion = "2026.11.1"
+
 type kbEntry struct {
-	Mitigation    string `json:"mitigation"`
-	DetectionRule string `json:"detection_rule"`
-	RuleFormat    string `json:"rule_format"`
+	Mitigation    string   `json:"mitigation"`
+	DetectionRule string   `json:"detection_rule"`
+	RuleFormat    string   `json:"rule_format"`
+	References    []string `json:"references"`
 }
 
-type Generator struct {
-	entries map[string]kbEntry
-}
+type Generator struct{ entries map[string]kbEntry }
 
 func NewGenerator() (*Generator, error) {
 	var entries map[string]kbEntry
@@ -33,12 +37,36 @@ func (g *Generator) Generate(f *core.Finding) error {
 	if f == nil {
 		return fmt.Errorf("finding nulo")
 	}
-	entry, ok := g.entries[f.CheckID]
+	key := f.CheckID
+	if f.Variant != "" {
+		key = f.CheckID + ":" + f.Variant
+	}
+	entry, ok := g.entries[key]
 	if !ok {
-		return fmt.Errorf("no hay contramedida para check %s", f.CheckID)
+		entry, ok = g.entries[f.CheckID]
+	}
+	if !ok {
+		return fmt.Errorf("no hay contramedida para %s", key)
 	}
 	f.Remediation = entry.Mitigation
-	f.DetectRule = entry.DetectionRule
 	f.RuleFormat = entry.RuleFormat
+	f.References = append(f.References, entry.References...)
+
+	prefix := f.Endpoint.Path
+	if i := strings.Index(prefix, "{"); i >= 0 {
+		prefix = prefix[:i]
+	}
+	tpl, err := template.New("rule").Parse(entry.DetectionRule)
+	if err != nil {
+		return fmt.Errorf("plantilla de regla inválida: %w", err)
+	}
+	var sb strings.Builder
+	data := struct{ Path, PathPrefix, Method, CheckID, Variant string }{
+		f.Endpoint.Path, prefix, f.Endpoint.Method, f.CheckID, f.Variant,
+	}
+	if err := tpl.Execute(&sb, data); err != nil {
+		return err
+	}
+	f.DetectRule = sb.String()
 	return nil
 }

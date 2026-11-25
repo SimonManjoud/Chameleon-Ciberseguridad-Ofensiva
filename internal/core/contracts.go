@@ -6,11 +6,15 @@ import (
 	"time"
 )
 
+// TargetClient: patrón Proxy. Encapsula red, scope, rate limit, reintentos,
+// breaker y presupuestos. Ningún check reimplementa la red (R7).
 type TargetClient interface {
 	Do(ctx context.Context, req *http.Request) (*http.Response, error)
 	BaseURL() string
+	MaxBodyBytes() int64
 }
 
+// Check: patrón Strategy. Agregar un check no toca el engine (R7).
 type Check interface {
 	ID() string
 	OWASP() string
@@ -18,8 +22,15 @@ type Check interface {
 	Run(ctx context.Context, api TargetClient, ep Endpoint, ids *IdentityStore) ([]Finding, error)
 }
 
+// Suite: patrón Composite.
 type Suite interface {
 	Checks() []Check
+}
+
+// Redactor: componente compartido de redacción (R8).
+type Redactor interface {
+	RedactBody(body []byte) []byte
+	RedactHeader(name, value string) string
 }
 
 type IdentityStore struct {

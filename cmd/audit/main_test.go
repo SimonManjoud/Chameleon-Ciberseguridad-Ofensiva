@@ -1,23 +1,28 @@
 package main
 
-import (
-	"testing"
-)
+import "testing"
 
 func TestParseFlagsRequiresTarget(t *testing.T) {
-	// Ahora parseFlags solo recibe el slice de strings (los argumentos)
 	if _, err := parseFlags([]string{}); err == nil {
 		t.Fatal("debe exigir --target")
 	}
 }
 
 func TestParseFlagsRejectsBadModule(t *testing.T) {
-	// Pasamos directamente los argumentos simulando la línea de comandos
-	args := []string{
-		"--target", "http://127.0.0.1:5000",
-		"--module", "sqli", // "sqli" es inválido, debe fallar
-	}
-	if _, err := parseFlags(args); err == nil {
+	if _, err := parseFlags([]string{"--target", "http://127.0.0.1:5000", "--module", "sqli"}); err == nil {
 		t.Fatal("module inválido debe fallar")
+	}
+}
+
+// R8/SEG-05: no existe flag de secreto; --password debe rechazarse.
+func TestParseFlagsRejectsSecretFlag(t *testing.T) {
+	if _, err := parseFlags([]string{"--target", "http://127.0.0.1:5000", "--password", "x"}); err == nil {
+		t.Fatal("los secretos no pueden ir por flags")
+	}
+}
+
+func TestParseFlagsRejectsBadFailOn(t *testing.T) {
+	if _, err := parseFlags([]string{"--target", "http://127.0.0.1:5000", "--fail-on", "bogus"}); err == nil {
+		t.Fatal("fail-on inválido debe fallar")
 	}
 }

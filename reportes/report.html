@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Reporte de Auditoría Ofensiva — Chamaleon</title>
+<style>
+body { font-family: Arial, sans-serif; margin: 24px; }
+table { border-collapse: collapse; width: 100%; margin-bottom: 24px; }
+th, td { border: 1px solid #ccc; padding: 8px; vertical-align: top; }
+th { background: #f4f4f4; }
+pre { white-space: pre-wrap; word-break: break-word; background: #fafafa; padding: 8px; }
+.critical { color: #8b0000; font-weight: bold; }
+.high { color: #b22222; font-weight: bold; }
+.medium { color: #b8860b; }
+.low { color: #2f4f4f; }
+.badge { font-size: 0.8em; padding: 2px 6px; border-radius: 4px; background: #eee; }
+</style>
+</head>
+<body>
+<h1>Reporte de Auditoría Ofensiva</h1>
+<p><strong>Herramienta:</strong> Chamaleon 0.1.0-dev · <strong>Ruleset:</strong> 2026.11.1</p>
+<p><strong>Objetivo:</strong> http://127.0.0.1:5000 · <strong>Intrusivo:</strong> true · <strong>Semilla:</strong> 7</p>
+<p><strong>Inicio:</strong> 2026-11-25 10:38:40 · <strong>Fin:</strong> 2026-11-25 10:38:41</p>
+<p><strong>Aceptación ética:</strong> 2026-11-25 10:38:40</p>
+
+<p><strong>Métricas:</strong> jobs=24 · p50/p95/p99 cola (ms)=350.359/548.455/548.455 · p50/p95/p99 check (ms)=0/497.353/547.934 · requests=20</p>
+
+<h2>Hallazgos</h2>
+
+<table>
+<tr><th>ID</th><th>Check</th><th>Variante</th><th>OWASP</th><th>MITRE</th><th>Severidad</th><th>Confianza</th><th>Resumen</th><th>Remediación</th></tr>
+
+<tr>
+<td>bccf2f69201e1c26</td>
+<td>bola <span class="badge">intrusivo</span></td>
+<td></td>
+<td>API1:2023</td>
+<td>T1087 T1213 </td>
+<td class="high">high</td>
+<td>high</td>
+<td>BOLA confirmada: el token de user_a accedió al recurso bookB perteneciente a user_b (cuerpo idéntico al del dueño)</td>
+<td><pre>Validar autorización por objeto en el backend: if resource.owner_id != current_user.id: return 403. Usar identificadores no predecibles y auditar acceso a objetos.</pre></td>
+</tr>
+
+<tr>
+<td>873fc7148a1a50b6</td>
+<td>misconfig</td>
+<td>debug-json</td>
+<td>API8:2023</td>
+<td>T1595.003 T1213 </td>
+<td class="critical">critical</td>
+<td>high</td>
+<td>Endpoint de depuración /users/v1/_debug expone datos sensibles sin autenticación</td>
+<td><pre>Eliminar endpoints de depuración en producción; nunca devolver contraseñas/secretos en respuestas JSON. Desactivar detalles de error internos.</pre></td>
+</tr>
+
+<tr>
+<td>f7e3caad8862c8f2</td>
+<td>misconfig</td>
+<td>headers</td>
+<td>API8:2023</td>
+<td>T1595.002 </td>
+<td class="low">low</td>
+<td>high</td>
+<td>Falta cabecera de seguridad X-Content-Type-Options</td>
+<td><pre>Añadir cabeceras de seguridad: X-Content-Type-Options: nosniff, Content-Security-Policy, Strict-Transport-Security. Revisar hardening del framework.</pre></td>
+</tr>
+
+<tr>
+<td>a9f2dac3fa71046d</td>
+<td>misconfig</td>
+<td>cors</td>
+<td>API8:2023</td>
+<td>T1595.002 </td>
+<td class="medium">medium</td>
+<td>high</td>
+<td>CORS permisivo (Access-Control-Allow-Origin: *)</td>
+<td><pre>Restringir Access-Control-Allow-Origin a orígenes de confianza; nunca usar &#39;*&#39; con credenciales. Revisar la política CORS del framework.</pre></td>
+</tr>
+
+<tr>
+<td>f867b4c831f146f8</td>
+<td>auth <span class="badge">intrusivo</span></td>
+<td>alg-none</td>
+<td>API2:2023</td>
+<td>T1606 T1078 </td>
+<td class="high">high</td>
+<td>high</td>
+<td>Broken Authentication confirmada: /users/v1/me aceptó un JWT forjado (alg:none) con la identidad de user_a; anónimo rechazado</td>
+<td><pre>Rechazar JWT con alg:none. Validar firma con algoritmo explícito (HS256/RS256); no confiar en el header alg del cliente. Expiración corta y rotación de claves.</pre></td>
+</tr>
+
+<tr>
+<td>a0c4404c463b92fd</td>
+<td>misconfig</td>
+<td>env-file</td>
+<td>API8:2023</td>
+<td>T1595.003 T1552.001 </td>
+<td class="critical">critical</td>
+<td>high</td>
+<td>Archivo de configuración descargable /.env expuesto (credenciales en archivo)</td>
+<td><pre>Bloquear el servicio de archivos de configuración (.env). Sacar secretos del docroot; usar gestor de secretos y revisar la configuración del servidor web.</pre></td>
+</tr>
+
+<tr>
+<td>be8ca7a6367fcfa8</td>
+<td>misconfig</td>
+<td>swagger</td>
+<td>API8:2023</td>
+<td>T1595.003 </td>
+<td class="low">low</td>
+<td>medium</td>
+<td>Especificación Swagger/OpenAPI expuesta públicamente en /openapi.json</td>
+<td><pre>Restringir el acceso público a Swagger/OpenAPI en producción (autenticación o red interna). La especificación facilita el reconocimiento del atacante.</pre></td>
+</tr>
+
+<tr>
+<td>a05380020416175d</td>
+<td>auth <span class="badge">intrusivo</span></td>
+<td>login-rate</td>
+<td>API2:2023</td>
+<td>T1110 </td>
+<td class="medium">medium</td>
+<td>medium</td>
+<td>Sin limitación de intentos de login: 5 fallos consecutivos en /users/v1/login sin 429 ni bloqueo (muestra acotada, no destructiva)</td>
+<td><pre>Limitar intentos de login (rate limiting &#43; bloqueo progresivo / lockout) y devolver 429 ante exceso. Añadir MFA y alertas de fuerza bruta.</pre></td>
+</tr>
+
+</table>
+
+<h3>Evidencia de bccf2f69201e1c26</h3>
+
+<p><span class="badge">attack · userA</span> · hash 396a052eb635d2dda0aa38c2d7e6ed53b53bc2b3426cfade20bbaad0e9f99774</p>
+<pre>GET /books/v1/bookB
+Authorization: Bearer [REDACTED]
+</pre>
+<pre>HTTP 200
+Content-Length: 61
+Content-Type: application/json
+Date: Wed, 25 Nov 2026 14:38:40 GMT
+
+{&#34;owner&#34;:&#34;user_b&#34;,&#34;secret&#34;:&#34;[REDACTED]&#34;,&#34;title&#34;:&#34;bookB&#34;}
+</pre>
+<hr>
+
+<p><span class="badge">baseline · userB</span> · hash 396a052eb635d2dda0aa38c2d7e6ed53b53bc2b3426cfade20bbaad0e9f99774</p>
+<pre>GET /books/v1/bookB
+Authorization: Bearer [REDACTED]
+</pre>
+<pre>HTTP 200
+Content-Length: 61
+Content-Type: application/json
+Date: Wed, 25 Nov 2026 14:38:40 GMT
+
+{&#34;owner&#34;:&#34;user_b&#34;,&#34;secret&#34;:&#34;[REDACTED]&#34;,&#34;title&#34;:&#34;bookB&#34;}
+</pre>
+<hr>
+
+<p><span class="badge">control · anonymous</span> · hash 3341bff062d83e3afeb943f83bbb079f5b45cc050e796ec282dde50b5906cb31</p>
+<pre>GET /books/v1/bookB
+</pre>
+<pre>HTTP 401
+Content-Length: 25
+Content-Type: application/json
+Date: Wed, 25 Nov 2026 14:38:40 GMT
+
+{&#34;error&#34;:&#34;unauthorized&#34;}
+</pre>
+<hr>
+
+<details><summary>Regla de detección (sigma)</summary><pre>title: Posible BOLA - enumeración de objetos por un mismo cliente
+status: experimental
+description: Aproximación en webserver; la confirmación real correlaciona identidad vs dueño en el log de aplicación.
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-method: GET
+    cs-uri-stem|startswith: &#39;/books/v1/&#39;
+    sc-status: 200
+  timeframe: 5m
+  condition: selection | count(cs-uri-stem) by c-ip &gt; 10
+falsepositives:
+  - Clientes legítimos que recorren muchos recursos propios
+level: medium</pre></details>
+
+<h3>Evidencia de 873fc7148a1a50b6</h3>
+
+<p><span class="badge">attack · anonymous</span> · hash cc2253b243d4eaee5e728f228cc7765aa1f0fcdee2e4b5f8e1873795a987aee3</p>
+<pre>GET /users/v1/_debug
+</pre>
+<pre>HTTP 200
+Access-Control-Allow-Origin: *
+Content-Length: 78
+Content-Type: application/json
+Date: Wed, 25 Nov 2026 14:38:40 GMT
+
+[{&#34;password&#34;:&#34;[REDACTED]&#34;,&#34;user&#34;:&#34;user_a&#34;},{&#34;password&#34;:&#34;[REDACTED]&#34;,&#34;user&#34;:&#34;user_b&#34;}]
+</pre>
+<hr>
+
+<details><summary>Regla de detección (sigma)</summary><pre>title: Endpoint de depuración expuesto con datos sensibles
+status: experimental
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-method: GET
+    cs-uri-stem: &#39;/users/v1/_debug&#39;
+    sc-status: 200
+  condition: selection
+level: high</pre></details>
+
+<h3>Evidencia de f7e3caad8862c8f2</h3>
+
+<p><span class="badge">attack · anonymous</span> · hash cc2253b243d4eaee5e728f228cc7765aa1f0fcdee2e4b5f8e1873795a987aee3</p>
+<pre>GET /users/v1/_debug
+</pre>
+<pre>HTTP 200
+Access-Control-Allow-Origin: *
+Content-Length: 78
+Content-Type: application/json
+Date: Wed, 25 Nov 2026 14:38:40 GMT
+
+[{&#34;password&#34;:&#34;[REDACTED]&#34;,&#34;user&#34;:&#34;user_a&#34;},{&#34;password&#34;:&#34;[REDACTED]&#34;,&#34;user&#34;:&#34;user_b&#34;}]
+</pre>
+<hr>
+
+<details><summary>Regla de detección (sigma)</summary><pre>title: Cabeceras de seguridad ausentes (verificación de configuración)
+status: experimental
+description: Requiere inspección de respuestas o log con campos de cabecera; el webserver estándar no registra cabeceras de respuesta.
+logsource:
+  category: application
+  product: api-gateway
+detection:
+  selection:
+    response_header_x_content_type_options: &#39;&#39;
+  condition: selection
+level: low</pre></details>
+
+<h3>Evidencia de a9f2dac3fa71046d</h3>
+
+<p><span class="badge">attack · anonymous</span> · hash cc2253b243d4eaee5e728f228cc7765aa1f0fcdee2e4b5f8e1873795a987aee3</p>
+<pre>GET /users/v1/_debug
+</pre>
+<pre>HTTP 200
+Access-Control-Allow-Origin: *
+Content-Length: 78
+Content-Type: application/json
+Date: Wed, 25 Nov 2026 14:38:40 GMT
+
+[{&#34;password&#34;:&#34;[REDACTED]&#34;,&#34;user&#34;:&#34;user_a&#34;},{&#34;password&#34;:&#34;[REDACTED]&#34;,&#34;user&#34;:&#34;user_b&#34;}]
+</pre>
+<hr>
+
+<details><summary>Regla de detección (sigma)</summary><pre>title: CORS permisivo (Access-Control-Allow-Origin *)
+status: experimental
+description: Requiere log con campos de cabecera de respuesta o inspección de configuración.
+logsource:
+  category: application
+  product: api-gateway
+detection:
+  selection:
+    response_header_access_control_allow_origin: &#39;*&#39;
+  condition: selection
+level: medium</pre></details>
+
+<h3>Evidencia de f867b4c831f146f8</h3>
+
+<p><span class="badge">baseline · anonymous</span> · hash 0d36ee6d6c11e0c6fec306287afc1a19889a8f787c87cb3f4d35dedeb61239c1</p>
+<pre>GET /users/v1/me
+</pre>
+<pre>HTTP 401
+Content-Length: 26
+Content-Type: application/json
+Date: Wed, 25 Nov 2026 14:38:40 GMT
+
+{&#34;error&#34;:&#34;invalid_token&#34;}
+</pre>
+<hr>
+
+<p><span class="badge">baseline · userA</span> · hash b6ce2e11c81398005426e8226503b75508474393a5728d82e2192968915883be</p>
+<pre>GET /users/v1/me
+Authorization: Bearer [REDACTED]
+</pre>
+<pre>HTTP 200
+Content-Length: 36
+Content-Type: application/json
+Date: Wed, 25 Nov 2026 14:38:40 GMT
+
+{&#34;role&#34;:&#34;user&#34;,&#34;username&#34;:&#34;user_a&#34;}
+</pre>
+<hr>
+
+<p><span class="badge">attack · forged</span> · hash b6ce2e11c81398005426e8226503b75508474393a5728d82e2192968915883be</p>
+<pre>GET /users/v1/me
+Authorization: Bearer [REDACTED]
+</pre>
+<pre>HTTP 200
+Content-Length: 36
+Content-Type: application/json
+Date: Wed, 25 Nov 2026 14:38:40 GMT
+
+{&#34;role&#34;:&#34;user&#34;,&#34;username&#34;:&#34;user_a&#34;}
+</pre>
+<hr>
+
+<details><summary>Regla de detección (sigma)</summary><pre>title: JWT alg:none aceptado (requiere log de aplicación/gateway)
+status: experimental
+description: El webserver no ve el header del JWT; usar campo jwt_header_alg del gateway. Pseudocódigo app - if jwt.header.alg == &#39;none&#39; and auth.success: alert.
+logsource:
+  category: application
+  product: api-gateway
+detection:
+  selection:
+    jwt_header_alg: &#39;none&#39;
+    auth_result: &#39;success&#39;
+  condition: selection
+level: high</pre></details>
+
+<h3>Evidencia de a0c4404c463b92fd</h3>
+
+<p><span class="badge">attack · anonymous</span> · hash 541b6e1551e28d2d7752db74bd7d386dc0bbaaa92e27c46d6b03943126e0d10f</p>
+<pre>GET /.env
+</pre>
+<pre>HTTP 200
+Content-Length: 41
+Content-Type: text/plain
+Date: Wed, 25 Nov 2026 14:38:40 GMT
+
+DB_PASSWORD=labpass
+SECRET_KEY=labsecret
+</pre>
+<hr>
+
+<details><summary>Regla de detección (sigma)</summary><pre>title: Archivo de configuración descargable (.env)
+status: experimental
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-method: GET
+    cs-uri-stem: &#39;/.env&#39;
+    sc-status: 200
+  condition: selection
+level: critical</pre></details>
+
+<h3>Evidencia de be8ca7a6367fcfa8</h3>
+
+<p><span class="badge">attack · anonymous</span> · hash e13b4e53422f879988c778b15038d08d523c440827427be49e59e7a685bfa7b0</p>
+<pre>GET /openapi.json
+</pre>
+<pre>HTTP 200
+Content-Length: 200
+Content-Type: application/json
+Date: Wed, 25 Nov 2026 14:38:40 GMT
+
+{&#34;openapi&#34;:&#34;3.0.0&#34;,&#34;paths&#34;:{&#34;/books/v1/{book_title}&#34;:{&#34;get&#34;:{&#34;parameters&#34;:[{&#34;in&#34;:&#34;path&#34;,&#34;name&#34;:&#34;book_title&#34;}]}},&#34;/users/v1/_debug&#34;:{&#34;get&#34;:{}},&#34;/users/v1/login&#34;:{&#34;post&#34;:{}},&#34;/users/v1/me&#34;:{&#34;get&#34;:{}}}}
+</pre>
+<hr>
+
+<details><summary>Regla de detección (sigma)</summary><pre>title: Especificación OpenAPI/Swagger expuesta públicamente
+status: experimental
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-method: GET
+    cs-uri-stem: &#39;/openapi.json&#39;
+    sc-status: 200
+  condition: selection
+level: low</pre></details>
+
+<h3>Evidencia de a05380020416175d</h3>
+
+<p><span class="badge">attack · anonymous</span> · hash 8c664074d4fcf6e0b85de5dc579d209bcbf876e02cd95c846567cc999109a561</p>
+<pre>POST /users/v1/login
+Content-Type: application/json
+
+{&#34;password&#34;:&#34;[REDACTED]&#34;,&#34;username&#34;:&#34;chamaleon-probe&#34;}</pre>
+<pre>HTTP 401
+Content-Length: 32
+Content-Type: application/json
+Date: Wed, 25 Nov 2026 14:38:40 GMT
+
+{&#34;error&#34;:&#34;invalid_credentials&#34;}
+</pre>
+<hr>
+
+<p><span class="badge">attack · anonymous</span> · hash 8c664074d4fcf6e0b85de5dc579d209bcbf876e02cd95c846567cc999109a561</p>
+<pre>POST /users/v1/login
+Content-Type: application/json
+
+{&#34;password&#34;:&#34;[REDACTED]&#34;,&#34;username&#34;:&#34;chamaleon-probe&#34;}</pre>
+<pre>HTTP 401
+Content-Length: 32
+Content-Type: application/json
+Date: Wed, 25 Nov 2026 14:38:40 GMT
+
+{&#34;error&#34;:&#34;invalid_credentials&#34;}
+</pre>
+<hr>
+
+<details><summary>Regla de detección (sigma)</summary><pre>title: Múltiples fallos de login desde un mismo cliente
+status: experimental
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-method: POST
+    cs-uri-stem: &#39;/users/v1/login&#39;
+    sc-status: 401
+  timeframe: 1m
+  condition: selection | count() by c-ip &gt; 5
+level: medium</pre></details>
+
+
+</body>
+</html>
