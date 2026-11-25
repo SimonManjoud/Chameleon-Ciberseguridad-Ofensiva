@@ -1,0 +1,17 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet        # equivalente a go vet (ya pasa en local)
+    - ineffassign  # asignaciones inútiles
+    - staticcheck  # análisis estático de corrección
+    - unused       # código muerto no exportado
+  settings:
+    staticcheck:
+      checks:
+        - SA*      # solo reglas de corrección, no estilo
+
+# Nota: errcheck queda pendiente a propósito. Los caminos críticos descartan
+# errores explícitamente (_ = ...); activarlo requiere repasar Close/Write en
+# helpers y tests. Se documenta en docs/assumptions.md.

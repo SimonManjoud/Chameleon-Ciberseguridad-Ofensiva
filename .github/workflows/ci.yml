@@ -1,6 +1,5 @@
 name: ci
 on: [push, pull_request]
-
 jobs:
   test:
     strategy:
@@ -12,7 +11,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.25.x'
-          cache: false
+          cache: false   # stdlib-only: no hay go.sum que cachear
       - run: go vet ./...
       - run: go test -race ./...
       - run: go build ./...
@@ -24,7 +23,6 @@ jobs:
         shell: bash
         run: |
           if go run ./cmd/audit; then echo "debió fallar"; exit 1; fi
-
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -33,10 +31,9 @@ jobs:
         with:
           go-version: '1.25.x'
           cache: false
-      - uses: golangci/golangci-lint-action@v7
+      - uses: golangci/golangci-lint-action@v8   # v8 soporta golangci-lint v2
         with:
           version: latest
-
   cross:
     runs-on: ubuntu-latest
     steps:
