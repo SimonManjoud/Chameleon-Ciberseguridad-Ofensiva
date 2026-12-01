@@ -157,6 +157,34 @@ func TestAuthLoginRatePositive(t *testing.T) {
 	}
 }
 
+func TestAuthLoginRatePositive200Failure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"status":"fail","message":"Username or password incorrect."}`)) // estilo VAmPI
+	}))
+	defer srv.Close()
+	ep := core.Endpoint{Method: "POST", Path: "/users/v1/login"}
+	fs, err := AuthCheck{}.Run(context.Background(), newClient(t, srv.URL), ep, nil)
+	if err != nil || len(fs) != 1 || fs[0].Variant != "login-rate" {
+		t.Fatalf("esperado login-rate con 200/fail, got %d (err=%v)", len(fs), err)
+	}
+}
+
+func TestAuthLoginRateIgnoresSuccessfulLogin(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"auth_token":"token","status":"success"}`))
+	}))
+	defer srv.Close()
+	ep := core.Endpoint{Method: "POST", Path: "/users/v1/login"}
+	fs, err := AuthCheck{}.Run(context.Background(), newClient(t, srv.URL), ep, nil)
+	if err != nil || len(fs) != 0 {
+		t.Fatalf("un login exitoso no debe marcar falta de rate-limit, got %d (err=%v)", len(fs), err)
+	}
+}
+
 func TestAuthLoginRateNegativeBlocked(t *testing.T) {
 	var n int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -92,7 +92,7 @@ func TestE2ERedaction(t *testing.T) {
 	dir, _, _ := runScan(t, true, "low")
 	b, _ := os.ReadFile(filepath.Join(dir, "findings.json"))
 	raw := string(b)
-	for _, leak := range []string{"pass_a", "pass_b", "SECRET_B_BOOKB", "Bearer eyJ", "probe-wrong-password"} {
+	for _, leak := range []string{"pass_a", "pass_b", "SECRET_B_BOOKB", "Bearer eyJ", "probe-wrong-password", "labpass", "labsecret"} {
 		if strings.Contains(raw, leak) {
 			t.Fatalf("fuga de secreto %q en evidencia", leak)
 		}

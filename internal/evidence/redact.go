@@ -6,9 +6,11 @@ import (
 )
 
 // Redactor compartido (R8). Cubre valores string, numéricos, booleanos y null
-// de claves sensibles. Configurable por lista de claves.
+// de claves sensibles en JSON, y líneas CLAVE=valor de archivos .env.
+// Configurable por lista de claves para el caso JSON.
 type Redactor struct {
-	re *regexp.Regexp
+	re    *regexp.Regexp
+	envRe *regexp.Regexp
 }
 
 func NewRedactor(keys ...string) *Redactor {
@@ -17,13 +19,25 @@ func NewRedactor(keys ...string) *Redactor {
 	}
 	alt := strings.Join(keys, "|")
 	re := regexp.MustCompile(`(?i)"(` + alt + `)"\s*:\s*("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)`)
-	return &Redactor{re: re}
+	// .env y archivos de configuración: una clave sensible seguida de "=valor".
+	// Se exige que la clave no tenga espacios para no redactar prosa.
+	envRe := regexp.MustCompile(`(?im)^([ \t]*(?:export[ \t]+)?[A-Za-z0-9_.-]*(?:PASSWORD|PASSWD|PASS|SECRET|TOKEN|API[_-]?KEY|ACCESS[_-]?KEY|PRIVATE[_-]?KEY|CREDENTIALS?)[A-Za-z0-9_.-]*[ \t]*=[ \t]*)([^\r\n]*)`)
+	return &Redactor{re: re, envRe: envRe}
 }
 
 func DefaultRedactor() *Redactor { return NewRedactor() }
 
 func (r *Redactor) RedactBody(body []byte) []byte {
-	return r.re.ReplaceAll(body, []byte(`"$1":"[REDACTED]"`))
+	if r == nil {
+		return body
+	}
+	if r.re != nil {
+		body = r.re.ReplaceAll(body, []byte(`"$1":"[REDACTED]"`))
+	}
+	if r.envRe != nil {
+		body = r.envRe.ReplaceAll(body, []byte(`$1[REDACTED]`))
+	}
+	return body
 }
 
 func (r *Redactor) RedactHeader(name, value string) string {

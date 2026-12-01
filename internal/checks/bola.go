@@ -62,6 +62,10 @@ func (c BolaCheck) Run(ctx context.Context, api core.TargetClient, ep core.Endpo
 		owner.Evidence.Label, owner.Evidence.Role = "baseline", "userB"
 		anon.Evidence.Label, anon.Evidence.Role = "control", "anonymous"
 
+		ownerName := resB.OwnerUsername
+		if ownerName == "" {
+			ownerName = ids.UserB.Username
+		}
 		findings = append(findings, core.Finding{
 			CheckID: "bola",
 			OWASP:   "API1:2023", CWE: []string{"CWE-639", "CWE-285"},
@@ -70,7 +74,7 @@ func (c BolaCheck) Run(ctx context.Context, api core.TargetClient, ep core.Endpo
 			Intrusive: true,
 			Summary: fmt.Sprintf(
 				"BOLA confirmada: el token de %s accedió al recurso %s perteneciente a %s (cuerpo idéntico al del dueño)",
-				ids.UserA.Username, resB.Value, ids.UserB.Username),
+				ids.UserA.Username, resB.Value, ownerName),
 			Endpoint:   ep,
 			Resource:   resB.Value,
 			Evidence:   []core.Evidence{attack.Evidence, owner.Evidence, anon.Evidence},

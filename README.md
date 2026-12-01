@@ -27,15 +27,53 @@ Un único **motor diferencial**: la misma petición se lanza como `anónimo`,
   y `html/template`, integridad de evidencia con `crypto/sha256`.
 - Resultado: un **binario estático único**.
 
-## Uso (previsto)
+## Puesta en marcha
+
+Requisitos: Go 1.25+ y Docker (para VAmPI).
+
+```bash
+# 1) Laboratorio VAmPI, accesible SOLO desde localhost
+docker compose up -d
+
+# 2) La primera vez, VAmPI necesita crear y poblar su base de datos.
+#    /createdb es destructivo, por eso la herramienta no lo ejecuta.
+curl http://127.0.0.1:5000/createdb
 ```
-chameleon --target http://127.0.0.1:5000 \
-          --spec http://127.0.0.1:5000/openapi.json \
-          --userA alice:pass --userB bob:pass \
-          --module all --format json,html --output ./reportes
+
+Usuarios por defecto de VAmPI: `name1/pass1`, `name2/pass2`, `admin/pass1`.
+
+```bash
+# 3) Compilar
+make build
+
+# 4) Ejecutar. Los secretos van SOLO por variables de entorno.
+export CHAMALEON_PASSWORD_A=pass1
+export CHAMALEON_PASSWORD_B=pass2
+
+./bin/chamaleon \
+  --target http://127.0.0.1:5000 \
+  --spec http://127.0.0.1:5000/openapi.json \
+  --userA name1 --userB name2 \
+  --module all --intrusive \
+  --format all --output ./reportes \
+  --i-have-authorization --non-interactive \
+  --fail-on low
 ```
-Argumentos: `--target`, `--spec`, `--userA`, `--userB`, `--module`
-(`bola|auth|misconfig|all`), `--output`, `--format` (`json|html`), `--yes`.
+
+- `--userA`/`--userB` reciben **solo el nombre**; las contraseñas se leen de
+  `CHAMALEON_PASSWORD_A/B` (o se pueden usar `CHAMALEON_TOKEN_A/B`).
+- `--intrusive` es obligatorio para BOLA y autenticación. Sin ese flag,
+  `--module all` solo ejecuta `misconfig`.
+- `--non-interactive` evita el prompt del banner; en CI es obligatorio junto con
+  `--i-have-authorization`.
+- `--format` acepta `json`, `html`, `sarif`, `junit` o `all`.
+- El scope por defecto solo permite `127.0.0.1`, `localhost` y `::1`.
+- Salida: `findings.json`, `findings.ndjson`, `report.html`, `report.sarif`,
+  `report.junit.xml`, `manifest.sha256` y `checkpoint.json`.
+
+Otros flags útiles: `--fail-on` (`low|medium|high|critical|none`), `--baseline`
+(compara con un `findings.json` anterior), `--resume` (retoma desde checkpoint),
+`--dry-run` (muestra el plan sin red) y `--max-requests`/`--max-duration`.
 
 ## Ética y uso responsable
 Esta herramienta es **exclusivamente académica** y se ejecuta **solo contra

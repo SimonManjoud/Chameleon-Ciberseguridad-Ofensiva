@@ -3,8 +3,10 @@ package checks
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/chamaleon/audit-tool/internal/core"
@@ -115,6 +117,31 @@ func (AuthCheck) secondSignal(out, legit *outcome, ids *core.IdentityStore) bool
 		(ids.UserA.Username != "" && bytes.Contains(out.Body, []byte(ids.UserA.Username)))
 }
 
+// isLoginFailure distingue un intento fallido real. Algunas APIs (VAmPI)
+// responden 200 con {"status":"fail"} en lugar de 401; si el 200 trae un
+// token o status "success", no es un fallo y no sirve para medir bloqueo.
+func isLoginFailure(out *outcome) bool {
+	switch out.Status {
+	case http.StatusUnauthorized, http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return true
+	case http.StatusOK:
+		var body map[string]any
+		if json.Unmarshal(out.Body, &body) == nil {
+			for _, k := range []string{"token", "access_token", "auth_token", "jwt"} {
+				if s, ok := body[k].(string); ok && s != "" {
+					return false
+				}
+			}
+			if s, ok := body["status"].(string); ok && strings.EqualFold(s, "success") {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 func (c AuthCheck) loginRate(ctx context.Context, api core.TargetClient, ep core.Endpoint) ([]core.Finding, error) {
 	const attempts = 5
 	payload := map[string]string{"username": "chamaleon-probe", "password": "probe-wrong-password"}
@@ -127,7 +154,10 @@ func (c AuthCheck) loginRate(ctx context.Context, api core.TargetClient, ep core
 		if out.Status == http.StatusTooManyRequests || out.Status == http.StatusForbidden {
 			return nil, nil
 		}
-		if out.Status != http.StatusUnauthorized && out.Status != http.StatusBadRequest {
+		if out.Status >= http.StatusInternalServerError {
+			return nil, nil
+		}
+		if !isLoginFailure(out) {
 			return nil, nil
 		}
 		if i == 0 {

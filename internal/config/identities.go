@@ -51,10 +51,10 @@ func LoadIdentities(ctx context.Context, userA, userB string, api core.TargetCli
 		marker = "secret"
 	}
 	if v := os.Getenv("CHAMALEON_BOOK_A"); v != "" {
-		ids.Resources = append(ids.Resources, core.Resource{Owner: core.RoleUserA, Name: "book", Value: v, SensitiveMarker: marker})
+		ids.Resources = append(ids.Resources, core.Resource{Owner: core.RoleUserA, OwnerUsername: userA, Name: "book", Value: v, SensitiveMarker: marker})
 	}
 	if v := os.Getenv("CHAMALEON_BOOK_B"); v != "" {
-		ids.Resources = append(ids.Resources, core.Resource{Owner: core.RoleUserB, Name: "book", Value: v, SensitiveMarker: marker})
+		ids.Resources = append(ids.Resources, core.Resource{Owner: core.RoleUserB, OwnerUsername: userB, Name: "book", Value: v, SensitiveMarker: marker})
 	}
 	return ids, nil
 }

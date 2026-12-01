@@ -26,4 +26,4 @@ e2e:
 	go test ./tests/e2e/...
 
 clean:
-	rm -rf bin reports
+	rm -rf bin reports reportes

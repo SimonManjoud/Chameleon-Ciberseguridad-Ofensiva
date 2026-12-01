@@ -19,6 +19,20 @@ func TestRedactsStringAndNumericSecrets(t *testing.T) {
 	}
 }
 
+func TestRedactsEnvFile(t *testing.T) {
+	r := DefaultRedactor()
+	in := []byte("DB_PASSWORD=labpass\nSECRET_KEY=labsecret\nexport AUTH_TOKEN=xyz\nAPI_KEY=abc\nDEBUG=true\n")
+	out := string(r.RedactBody(in))
+	for _, leak := range []string{"labpass", "labsecret", "xyz", "abc"} {
+		if strings.Contains(out, leak) {
+			t.Fatalf("fuga de secreto .env %q en %s", leak, out)
+		}
+	}
+	if !strings.Contains(out, "DEBUG=true") {
+		t.Fatalf("no debe redactar claves no sensibles: %s", out)
+	}
+}
+
 func TestRedactHeader(t *testing.T) {
 	r := DefaultRedactor()
 	if r.RedactHeader("Authorization", "Bearer xyz") != "[REDACTED]" {

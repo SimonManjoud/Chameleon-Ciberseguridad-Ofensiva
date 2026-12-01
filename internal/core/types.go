@@ -43,6 +43,7 @@ type Endpoint struct {
 
 type Resource struct {
 	Owner           Role
+	OwnerUsername   string
 	Name            string
 	Value           string
 	SensitiveMarker string

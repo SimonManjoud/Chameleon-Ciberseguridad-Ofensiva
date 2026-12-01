@@ -210,7 +210,10 @@ func HarvestBooks(ctx context.Context, api core.TargetClient, ids *core.Identity
 		if owner == ids.UserA.Username {
 			role = core.RoleUserA
 		}
-		ids.Resources = append(ids.Resources, core.Resource{Owner: role, Name: "book", Value: b.BookTitle, SensitiveMarker: "secret"})
+		if owner == "" && ids.UserB != nil {
+			owner = ids.UserB.Username // sin metadato de dueño: se asume el segundo usuario
+		}
+		ids.Resources = append(ids.Resources, core.Resource{Owner: role, OwnerUsername: owner, Name: "book", Value: b.BookTitle, SensitiveMarker: "secret"})
 	}
 	return nil
 }
