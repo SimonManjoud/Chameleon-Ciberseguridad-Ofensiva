@@ -533,23 +533,28 @@ func Run(ctx context.Context, opts Options) (int, error) {
 			Requests: st.Requests, Attempts: st.Attempts, Retries: st.Retries, BreakerRejects: st.BreakerRejects,
 		},
 	}
+	artifacts := []string{"findings.ndjson"}
 	for _, f := range formats {
 		var werr error
 		switch f {
 		case "json":
 			werr = report.WriteJSON(opts.Output, meta, findings)
+			artifacts = append(artifacts, "findings.json")
 		case "html":
 			werr = report.WriteHTML(opts.Output, meta, findings)
+			artifacts = append(artifacts, "report.html")
 		case "sarif":
 			werr = report.WriteSARIF(opts.Output, meta, findings)
+			artifacts = append(artifacts, "report.sarif")
 		case "junit":
 			werr = report.WriteJUnit(opts.Output, meta, findings)
+			artifacts = append(artifacts, "report.junit.xml")
 		}
 		if werr != nil {
 			return 2, fmt.Errorf("reporte %s: %w", f, werr)
 		}
 	}
-	if err := report.WriteManifest(opts.Output); err != nil {
+	if err := report.WriteManifest(opts.Output, artifacts...); err != nil {
 		return 2, fmt.Errorf("manifest: %w", err)
 	}
 	cp := checkpoint{Seed: opts.Seed, Target: opts.Target, Module: opts.Module, SpecHash: epHash, UpdatedAt: time.Now()}

@@ -72,13 +72,11 @@ func (g *Generator) Generate(f *core.Finding) error {
 }
 
 func dedupRefs(refs ...string) []string {
-	seen := map[string]bool{}
-	var out []string
+	nonEmpty := make([]string, 0, len(refs))
 	for _, r := range refs {
-		if r != "" && !seen[r] {
-			seen[r] = true
-			out = append(out, r)
+		if r != "" {
+			nonEmpty = append(nonEmpty, r)
 		}
 	}
-	return out
+	return dedupeStrings(nonEmpty)
 }
