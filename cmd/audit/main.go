@@ -24,6 +24,7 @@ type cliConfig struct {
 	maxRequests                                        int64
 	maxDuration                                        time.Duration
 	workers                                            int
+	allowHost                                          string
 }
 
 func parseFlags(args []string) (*cliConfig, error) {
@@ -49,6 +50,7 @@ func parseFlags(args []string) (*cliConfig, error) {
 	fs.Int64Var(&cfg.maxRequests, "max-requests", 1000, "Máximo de peticiones")
 	fs.DurationVar(&cfg.maxDuration, "max-duration", 2*time.Minute, "Duración máxima")
 	fs.IntVar(&cfg.workers, "workers", 4, "Workers concurrentes (global=por-host)")
+	fs.StringVar(&cfg.allowHost, "allow-host", "", "Dominios de prueba declarados (coma)")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
@@ -112,13 +114,22 @@ func main() {
 		}
 	}
 
+	var hosts []string
+	if cfg.allowHost != "" {
+		for _, h := range strings.Split(cfg.allowHost, ",") {
+			if h = strings.TrimSpace(h); h != "" {
+				hosts = append(hosts, h)
+			}
+		}
+	}
+
 	code, err := engine.Run(ctx, engine.Options{
 		Target: cfg.target, Spec: cfg.spec, Module: cfg.module, Output: cfg.output,
 		Format: cfg.format, UserA: cfg.userA, UserB: cfg.userB, Seed: cfg.seed,
 		RateRPS: cfg.rate, MaxRequests: cfg.maxRequests, MaxDuration: cfg.maxDuration,
 		Acceptance: acceptance, Intrusive: cfg.intrusive, FailOn: cfg.failOn,
 		DryRun: cfg.dryRun, Resume: cfg.resume, Baseline: cfg.baseline,
-		AllowCIDRs: cidrs, Workers: cfg.workers,
+		AllowCIDRs: cidrs, Workers: cfg.workers, AllowHosts: hosts,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)

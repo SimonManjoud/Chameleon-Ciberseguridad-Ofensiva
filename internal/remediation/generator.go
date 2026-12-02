@@ -50,7 +50,7 @@ func (g *Generator) Generate(f *core.Finding) error {
 	}
 	f.Remediation = entry.Mitigation
 	f.RuleFormat = entry.RuleFormat
-	f.References = dedupeStrings(append(f.References, entry.References...))
+	f.References = dedupRefs(append(f.References, entry.References...)...)
 
 	prefix := f.Endpoint.Path
 	if i := strings.Index(prefix, "{"); i >= 0 {
@@ -69,4 +69,14 @@ func (g *Generator) Generate(f *core.Finding) error {
 	}
 	f.DetectRule = sb.String()
 	return nil
+}
+
+func dedupRefs(refs ...string) []string {
+	nonEmpty := make([]string, 0, len(refs))
+	for _, r := range refs {
+		if r != "" {
+			nonEmpty = append(nonEmpty, r)
+		}
+	}
+	return dedupeStrings(nonEmpty)
 }

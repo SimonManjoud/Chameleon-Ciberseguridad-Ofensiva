@@ -98,13 +98,13 @@ func (c AuthCheck) Run(ctx context.Context, api core.TargetClient, ep core.Endpo
 			out.Evidence.Label, out.Evidence.Role = "attack", "forged"
 			return []core.Finding{{
 				CheckID: "auth", Variant: "weak-secret",
-				OWASP: "API2:2023", CWE: []string{"CWE-347", "CWE-326"},
+				OWASP: "API2:2023", CWE: []string{"CWE-347", "CWE-321"},
 				MITRE:    []string{"T1606", "T1078"},
 				Severity: core.SeverityHigh, Confidence: core.ConfidenceHigh, Intrusive: true,
 				Summary:    fmt.Sprintf("Broken Authentication confirmada: %s aceptó un JWT re-firmado con una clave HS256 débil de diccionario, suplantando a %s; anónimo rechazado", ep.Path, ids.UserA.Username),
 				Endpoint:   ep,
 				Evidence:   []core.Evidence{anon.Evidence, legit.Evidence, out.Evidence},
-				References: []string{"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/", "https://cwe.mitre.org/data/definitions/326.html"},
+				References: []string{"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/", "https://cwe.mitre.org/data/definitions/321.html"},
 				Timestamp:  time.Now(),
 			}}, nil
 		}

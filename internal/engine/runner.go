@@ -47,6 +47,7 @@ type Options struct {
 	Baseline    string
 	AllowCIDRs  []string
 	Workers     int
+	AllowHosts  []string
 }
 
 type job struct {
@@ -104,6 +105,9 @@ func executeJobs(ctx context.Context, jobs []job, workers int, api core.TargetCl
 
 type checkpoint struct {
 	Seed      int64     `json:"seed"`
+	Target    string    `json:"target,omitempty"`
+	Module    string    `json:"module,omitempty"`
+	SpecHash  string    `json:"spec_hash,omitempty"`
 	Completed []string  `json:"completed"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -293,23 +297,25 @@ func Run(ctx context.Context, opts Options) (int, error) {
 		ctx, cancel = context.WithTimeout(ctx, opts.MaxDuration)
 		defer cancel()
 	}
-
 	scope := safeguards.DefaultLabScope()
 	for _, c := range opts.AllowCIDRs {
 		if err := scope.AllowCIDR(c); err != nil {
 			return 2, fmt.Errorf("scope: %w", err)
 		}
 	}
+	for _, h := range opts.AllowHosts {
+		if err := scope.AllowHost(h); err != nil {
+			return 2, fmt.Errorf("scope: %w", err)
+		}
+	}
 	active := activeChecks(opts.Module, opts.Intrusive)
 	formats := parseFormats(opts.Format)
-
 	if opts.DryRun {
 		return dryRun(opts, active, formats)
 	}
 	if len(active) == 0 {
 		return 2, fmt.Errorf("el módulo %q no tiene checks activos: BOLA y auth son intrusivos y requieren --intrusive", opts.Module)
 	}
-
 	tcfg := transport.DefaultConfig(opts.Seed)
 	if opts.RateRPS > 0 {
 		tcfg.RateRPS = opts.RateRPS
@@ -325,6 +331,15 @@ func Run(ctx context.Context, opts Options) (int, error) {
 	if err != nil {
 		return 2, fmt.Errorf("descubrimiento: %w", err)
 	}
+	// Huella determinista de la superficie descubierta: distingue targets/spec
+	// aunque compartan URL, y valida que un resume use el mismo alcance.
+	epKeys := make([]string, 0, len(endpoints))
+	for _, ep := range endpoints {
+		epKeys = append(epKeys, ep.Method+" "+ep.Path)
+	}
+	sort.Strings(epKeys)
+	epHash := shortHash(strings.Join(epKeys, "\n"))
+
 	ids, err := config.LoadIdentities(ctx, opts.UserA, opts.UserB, client)
 	if err != nil {
 		return 2, fmt.Errorf("identidades: %w", err)
@@ -340,7 +355,6 @@ func Run(ctx context.Context, opts Options) (int, error) {
 			return 2, fmt.Errorf("BOLA requiere recursos del usuario B: defina CHAMALEON_BOOK_B o exponga GET /books/v1")
 		}
 	}
-
 	ndjsonPath := filepath.Join(opts.Output, "findings.ndjson")
 	cpPath := filepath.Join(opts.Output, "checkpoint.json")
 	completed := map[string]bool{}
@@ -351,6 +365,15 @@ func Run(ctx context.Context, opts Options) (int, error) {
 		}
 		if cp.Seed != opts.Seed {
 			return 2, fmt.Errorf("resume: seed distinta (%d vs %d); use la misma seed", cp.Seed, opts.Seed)
+		}
+		if cp.Target != "" && cp.Target != opts.Target {
+			return 2, fmt.Errorf("resume: target distinto (%s vs %s)", cp.Target, opts.Target)
+		}
+		if cp.Module != "" && cp.Module != opts.Module {
+			return 2, fmt.Errorf("resume: módulo distinto (%s vs %s)", cp.Module, opts.Module)
+		}
+		if cp.SpecHash != "" && cp.SpecHash != epHash {
+			return 2, fmt.Errorf("resume: superficie de endpoints distinta; use el mismo target/spec")
 		}
 		for _, k := range cp.Completed {
 			completed[k] = true
@@ -367,9 +390,8 @@ func Run(ctx context.Context, opts Options) (int, error) {
 	if err != nil {
 		return 2, fmt.Errorf("contramedidas: %w", err)
 	}
-
-	// R10: scanID determinista (sin reloj) ⇒ IDs y baseline reproducibles.
-	scanID := shortHash(fmt.Sprintf("%s|%d|%s|%s", opts.Target, opts.Seed, opts.Module, remediation.RulesetVersion))
+	// R10: scanID determinista (sin reloj) e incluye la superficie descubierta.
+	scanID := shortHash(fmt.Sprintf("%s|%d|%s|%s|%s", opts.Target, opts.Seed, opts.Module, remediation.RulesetVersion, epHash))
 	var jobs []job
 	now := time.Now()
 	for _, ep := range endpoints {
@@ -383,12 +405,20 @@ func Run(ctx context.Context, opts Options) (int, error) {
 	}
 	fmt.Fprintf(os.Stderr, "[scan] objetivo=%s checks=%d jobs=%d workers=%d intrusivo=%v\n",
 		opts.Target, len(active), len(jobs), opts.Workers, opts.Intrusive)
-
 	runCtx, runCancel := context.WithCancel(ctx)
 	defer runCancel()
 	results := executeJobs(runCtx, jobs, opts.Workers, client, ids)
 
-	seen := map[string]bool{}
+	// chosen: conjunto canónico. Para variantes scan-wide (headers/cors) conserva
+	// el endpoint determinista (menor Method+Path), no el primero que termina.
+	chosen := map[string]core.Finding{}
+	if opts.Resume {
+		if prior, rerr := evidence.ReadFindings(ndjsonPath); rerr == nil {
+			for _, f := range prior {
+				chosen[f.DedupKey()] = f
+			}
+		}
+	}
 	var queueSamples, runSamples []float64
 	budgetHit := false
 	for res := range results {
@@ -411,38 +441,43 @@ func Run(ctx context.Context, opts Options) (int, error) {
 		runSamples = append(runSamples, float64(res.runTime.Microseconds())/1000.0)
 		for _, f := range res.findings {
 			key := f.DedupKey()
-			if seen[key] {
-				continue // R12: dedup con clave estable
-			}
-			seen[key] = true
 			f.ScanID = scanID
 			f.ID = shortHash(key)
 			f.Intrusive = res.job.ch.Intrusive()
 			if err := rem.Generate(&f); err != nil {
 				fmt.Fprintf(os.Stderr, "[warn] contramedida %s: %v\n", f.CheckID, err)
 			}
+			// Append crash-safe durante la corrida (R5); la compacción final deduplica.
 			if err := sink.Write(runCtx, f); err != nil {
 				return 2, fmt.Errorf("evidencia: %w", err)
+			}
+			if prev, ok := chosen[key]; !ok || endpointLess(f.Endpoint, prev.Endpoint) {
+				chosen[key] = f
 			}
 		}
 	}
 	_ = sink.Flush()
 	_ = sink.Close()
 
-	cp := checkpoint{Seed: opts.Seed, UpdatedAt: time.Now()}
-	for k := range completed {
-		cp.Completed = append(cp.Completed, k)
+	// Compacción canónica: conjunto determinista y ordenado (R10/R12).
+	findings := make([]core.Finding, 0, len(chosen))
+	for _, f := range chosen {
+		findings = append(findings, f)
 	}
-	if err := writeCheckpoint(cpPath, cp); err != nil {
-		return 2, fmt.Errorf("checkpoint: %w", err)
+	sort.Slice(findings, func(i, j int) bool {
+		if findings[i].DedupKey() != findings[j].DedupKey() {
+			return findings[i].DedupKey() < findings[j].DedupKey()
+		}
+		return findings[i].ID < findings[j].ID
+	})
+	if err := evidence.WriteNDJSON(ndjsonPath, findings); err != nil {
+		return 2, fmt.Errorf("evidencia canónica: %w", err)
 	}
-
-	// R2: el reporte se arma LEYENDO el NDJSON, no un slice acumulado en la corrida.
-	findings, err := evidence.ReadFindings(ndjsonPath)
+	// R2: el reporte se arma LEYENDO el NDJSON canónico.
+	findings, err = evidence.ReadFindings(ndjsonPath)
 	if err != nil {
 		return 2, fmt.Errorf("lectura de evidencia: %w", err)
 	}
-
 	if opts.Baseline != "" {
 		known, err := loadBaselineKeys(opts.Baseline)
 		if err != nil {
@@ -460,15 +495,37 @@ func Run(ctx context.Context, opts Options) (int, error) {
 			newCount++
 		}
 	}
-
 	qp50, qp95, qp99 := metrics.Summarize(queueSamples)
 	rp50, rp95, rp99 := metrics.Summarize(runSamples)
 	st := client.Stats()
+
+	partial := budgetHit
+	partialReason := ""
+	if budgetHit {
+		partialReason = "presupuesto de peticiones alcanzado"
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		partial = true
+		if partialReason == "" {
+			partialReason = "duración máxima alcanzada"
+		}
+	}
+	if partial {
+		fmt.Fprintf(os.Stderr, "[scan] ADVERTENCIA: escaneo PARCIAL (%s); no cubre toda la superficie\n", partialReason)
+	}
+	allowedHosts := make([]string, 0, len(scope.AllowedHosts))
+	for h := range scope.AllowedHosts {
+		allowedHosts = append(allowedHosts, h)
+	}
+	sort.Strings(allowedHosts)
+
 	meta := report.Meta{
 		Tool: "Chamaleon", ToolVersion: toolVersion(), RulesetVersion: remediation.RulesetVersion,
+		RunID:  shortHash(fmt.Sprintf("%s|%d", opts.Target, started.UnixNano())),
 		Target: opts.Target, StartedAt: started, FinishedAt: time.Now(),
 		AcceptanceStamp: opts.Acceptance, Seed: opts.Seed, Intrusive: opts.Intrusive,
-		AllowedCIDRs: opts.AllowCIDRs,
+		AllowedCIDRs: opts.AllowCIDRs, AllowedHosts: allowedHosts,
+		Partial: partial, PartialReason: partialReason, GoVersion: goVersion(),
 		Metrics: &report.Metrics{
 			Jobs: len(jobs), Findings: len(findings), NewFindings: newCount,
 			QueueWaitP50Ms: qp50, QueueWaitP95Ms: qp95, QueueWaitP99Ms: qp99,
@@ -476,34 +533,37 @@ func Run(ctx context.Context, opts Options) (int, error) {
 			Requests: st.Requests, Attempts: st.Attempts, Retries: st.Retries, BreakerRejects: st.BreakerRejects,
 		},
 	}
-	manifestFiles := []string{"findings.ndjson", "checkpoint.json"}
-	formatFiles := map[string]string{
-		"json":  "findings.json",
-		"html":  "report.html",
-		"sarif": "report.sarif",
-		"junit": "report.junit.xml",
-	}
+	artifacts := []string{"findings.ndjson"}
 	for _, f := range formats {
 		var werr error
 		switch f {
 		case "json":
 			werr = report.WriteJSON(opts.Output, meta, findings)
+			artifacts = append(artifacts, "findings.json")
 		case "html":
 			werr = report.WriteHTML(opts.Output, meta, findings)
+			artifacts = append(artifacts, "report.html")
 		case "sarif":
 			werr = report.WriteSARIF(opts.Output, meta, findings)
+			artifacts = append(artifacts, "report.sarif")
 		case "junit":
 			werr = report.WriteJUnit(opts.Output, meta, findings)
+			artifacts = append(artifacts, "report.junit.xml")
 		}
 		if werr != nil {
 			return 2, fmt.Errorf("reporte %s: %w", f, werr)
 		}
-		manifestFiles = append(manifestFiles, formatFiles[f])
 	}
-	if err := report.WriteManifest(opts.Output, manifestFiles...); err != nil {
+	if err := report.WriteManifest(opts.Output, artifacts...); err != nil {
 		return 2, fmt.Errorf("manifest: %w", err)
 	}
-
+	cp := checkpoint{Seed: opts.Seed, Target: opts.Target, Module: opts.Module, SpecHash: epHash, UpdatedAt: time.Now()}
+	for k := range completed {
+		cp.Completed = append(cp.Completed, k)
+	}
+	if err := writeCheckpoint(cpPath, cp); err != nil {
+		return 2, fmt.Errorf("checkpoint: %w", err)
+	}
 	code := 0
 	if opts.FailOn != "none" {
 		threshold := severityRank(core.Severity(opts.FailOn))
@@ -514,7 +574,23 @@ func Run(ctx context.Context, opts Options) (int, error) {
 			}
 		}
 	}
-	summary, _ := json.Marshal(map[string]any{"findings": len(findings), "new": newCount, "exit_code": code, "output": opts.Output})
-	fmt.Println(string(summary)) // stdout limpio para piping (R9)
+	summary, _ := json.Marshal(map[string]any{"findings": len(findings), "new": newCount, "partial": partial, "exit_code": code, "output": opts.Output})
+	fmt.Println(string(summary))
 	return code, nil
+}
+
+// endpointLess ordena endpoints para elegir el representante determinista.
+func endpointLess(a, b core.Endpoint) bool {
+	if a.Method != b.Method {
+		return a.Method < b.Method
+	}
+	return a.Path < b.Path
+}
+
+// goVersion registra el toolchain en el meta (reproducibilidad del entorno).
+func goVersion() string {
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.GoVersion != "" {
+		return bi.GoVersion
+	}
+	return "unknown"
 }

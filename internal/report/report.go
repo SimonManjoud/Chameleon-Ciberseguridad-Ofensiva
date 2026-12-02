@@ -36,6 +36,7 @@ type Meta struct {
 	Tool            string    `json:"tool"`
 	ToolVersion     string    `json:"tool_version"`
 	RulesetVersion  string    `json:"ruleset_version"`
+	RunID           string    `json:"run_id,omitempty"`
 	Target          string    `json:"target"`
 	StartedAt       time.Time `json:"started_at"`
 	FinishedAt      time.Time `json:"finished_at"`
@@ -43,6 +44,10 @@ type Meta struct {
 	Seed            int64     `json:"seed"`
 	Intrusive       bool      `json:"intrusive"`
 	AllowedCIDRs    []string  `json:"allowed_cidrs,omitempty"`
+	AllowedHosts    []string  `json:"allowed_hosts,omitempty"`
+	Partial         bool      `json:"partial,omitempty"`
+	PartialReason   string    `json:"partial_reason,omitempty"`
+	GoVersion       string    `json:"go_version,omitempty"`
 	Metrics         *Metrics  `json:"metrics,omitempty"`
 }
 
@@ -575,16 +580,23 @@ type sarifRun struct {
 type sarifTool struct {
 	Driver sarifDriver `json:"driver"`
 }
+type sarifRule struct {
+	ID               string       `json:"id"`
+	ShortDescription sarifMessage `json:"shortDescription"`
+	HelpURI          string       `json:"helpUri,omitempty"`
+}
 type sarifDriver struct {
-	Name           string `json:"name"`
-	Version        string `json:"version"`
-	InformationURI string `json:"informationUri"`
+	Name           string      `json:"name"`
+	Version        string      `json:"version"`
+	InformationURI string      `json:"informationUri"`
+	Rules          []sarifRule `json:"rules,omitempty"`
 }
 type sarifResult struct {
-	RuleID    string          `json:"ruleId"`
-	Level     string          `json:"level"`
-	Message   sarifMessage    `json:"message"`
-	Locations []sarifLocation `json:"locations"`
+	RuleID              string            `json:"ruleId"`
+	Level               string            `json:"level"`
+	Message             sarifMessage      `json:"message"`
+	Locations           []sarifLocation   `json:"locations"`
+	PartialFingerprints map[string]string `json:"partialFingerprints,omitempty"`
 }
 type sarifMessage struct {
 	Text string `json:"text"`
@@ -622,16 +634,29 @@ func WriteSARIF(dir string, meta Meta, findings []core.Finding) error {
 			Results: []sarifResult{}, // 0 hallazgos => "results": [] (no null)
 		}},
 	}
+
+	rulesSeen := map[string]bool{}
 	for _, f := range findings {
 		ruleID := f.CheckID
 		if f.Variant != "" {
 			ruleID += ":" + f.Variant
 		}
+		if !rulesSeen[ruleID] {
+			rulesSeen[ruleID] = true
+			help := ""
+			if len(f.References) > 0 {
+				help = f.References[0]
+			}
+			log.Runs[0].Tool.Driver.Rules = append(log.Runs[0].Tool.Driver.Rules, sarifRule{
+				ID: ruleID, ShortDescription: sarifMessage{Text: f.CheckID + " " + f.Variant}, HelpURI: help,
+			})
+		}
 		log.Runs[0].Results = append(log.Runs[0].Results, sarifResult{
-			RuleID:    ruleID,
-			Level:     sarifLevel(f.Severity),
-			Message:   sarifMessage{Text: f.Summary},
-			Locations: []sarifLocation{{PhysicalLocation: sarifPhysical{ArtifactLocation: sarifArtifact{URI: meta.Target + f.Endpoint.Path}}}},
+			RuleID:              ruleID,
+			Level:               sarifLevel(f.Severity),
+			Message:             sarifMessage{Text: f.Summary},
+			Locations:           []sarifLocation{{PhysicalLocation: sarifPhysical{ArtifactLocation: sarifArtifact{URI: meta.Target + f.Endpoint.Path}}}},
+			PartialFingerprints: map[string]string{"chamaleonFindingId": f.ID},
 		})
 	}
 	b, err := json.MarshalIndent(log, "", "  ")
