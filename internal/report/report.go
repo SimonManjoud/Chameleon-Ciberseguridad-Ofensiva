@@ -7,7 +7,6 @@ import (
 	"encoding/xml"
 	"html/template"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -63,6 +62,9 @@ func writeAtomic(path string, data []byte) error {
 func WriteJSON(dir string, meta Meta, findings []core.Finding) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
+	}
+	if findings == nil {
+		findings = []core.Finding{} // 0 hallazgos => "findings": [] (no null)
 	}
 	b, err := json.MarshalIndent(ViewData{Meta: meta, Findings: findings}, "", "  ")
 	if err != nil {
@@ -143,7 +145,7 @@ func WriteHTML(dir string, meta Meta, findings []core.Finding) error {
 	}
 	out := filepath.Join(dir, "report.html")
 	tmp := out + ".tmp"
-	f, err := os.Create(tmp)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
@@ -214,7 +216,8 @@ func WriteSARIF(dir string, meta Meta, findings []core.Finding) error {
 		Schema:  "https://json.schemastore.org/sarif-2.1.0.json",
 		Version: "2.1.0",
 		Runs: []sarifRun{{
-			Tool: sarifTool{Driver: sarifDriver{Name: meta.Tool, Version: meta.ToolVersion, InformationURI: "https://owasp.org/API-Security/editions/2023/en/0x00-toc/"}},
+			Tool:    sarifTool{Driver: sarifDriver{Name: meta.Tool, Version: meta.ToolVersion, InformationURI: "https://owasp.org/API-Security/editions/2023/en/0x00-toc/"}},
+			Results: []sarifResult{}, // 0 hallazgos => "results": [] (no null)
 		}},
 	}
 	for _, f := range findings {
@@ -289,38 +292,36 @@ func WriteJUnit(dir string, meta Meta, findings []core.Finding) error {
 	return writeAtomic(filepath.Join(dir, "report.junit.xml"), append([]byte(xml.Header), b...))
 }
 
-func WriteManifest(dir string) error {
+// WriteManifest registra el hash de ÚNICAMENTE los archivos indicados (los
+// generados en la corrida actual), evitando arrastrar artefactos de corridas
+// anteriores que puedan vivir en el mismo directorio de salida.
+func WriteManifest(dir string, names ...string) error {
 	manifestPath := filepath.Join(dir, "manifest.sha256")
-	entries := map[string]string{}
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	entries := make(map[string]string, len(names))
+	for _, name := range names {
+		sum, err := hashFile(filepath.Join(dir, name))
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || filepath.Base(path) == "manifest.sha256" {
-			return nil
-		}
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		h := sha256.New()
-		if _, err := io.Copy(h, f); err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		entries[rel] = hex.EncodeToString(h.Sum(nil))
-		return nil
-	})
-	if err != nil {
-		return err
+		entries[name] = sum
 	}
 	b, err := json.MarshalIndent(entries, "", "  ")
 	if err != nil {
 		return err
 	}
 	return writeAtomic(manifestPath, b)
+}
+
+// hashFile calcula el SHA-256 de un archivo cerrando el descriptor al terminar.
+func hashFile(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

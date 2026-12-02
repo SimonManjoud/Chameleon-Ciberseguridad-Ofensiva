@@ -50,7 +50,7 @@ func (g *Generator) Generate(f *core.Finding) error {
 	}
 	f.Remediation = entry.Mitigation
 	f.RuleFormat = entry.RuleFormat
-	f.References = append(f.References, entry.References...)
+	f.References = dedupeStrings(append(f.References, entry.References...))
 
 	prefix := f.Endpoint.Path
 	if i := strings.Index(prefix, "{"); i >= 0 {

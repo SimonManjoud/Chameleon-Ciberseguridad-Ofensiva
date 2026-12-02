@@ -476,6 +476,13 @@ func Run(ctx context.Context, opts Options) (int, error) {
 			Requests: st.Requests, Attempts: st.Attempts, Retries: st.Retries, BreakerRejects: st.BreakerRejects,
 		},
 	}
+	manifestFiles := []string{"findings.ndjson", "checkpoint.json"}
+	formatFiles := map[string]string{
+		"json":  "findings.json",
+		"html":  "report.html",
+		"sarif": "report.sarif",
+		"junit": "report.junit.xml",
+	}
 	for _, f := range formats {
 		var werr error
 		switch f {
@@ -491,8 +498,9 @@ func Run(ctx context.Context, opts Options) (int, error) {
 		if werr != nil {
 			return 2, fmt.Errorf("reporte %s: %w", f, werr)
 		}
+		manifestFiles = append(manifestFiles, formatFiles[f])
 	}
-	if err := report.WriteManifest(opts.Output); err != nil {
+	if err := report.WriteManifest(opts.Output, manifestFiles...); err != nil {
 		return 2, fmt.Errorf("manifest: %w", err)
 	}
 

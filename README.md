@@ -29,7 +29,7 @@ Un único **motor diferencial**: la misma petición se lanza como `anónimo`,
 
 ## Puesta en marcha
 
-Requisitos: Go 1.25+ y Docker (para VAmPI).
+Requisitos: Go 1.25.0+ y Docker (para VAmPI).
 
 ```bash
 # 1) Laboratorio VAmPI, accesible SOLO desde localhost
@@ -74,6 +74,33 @@ export CHAMALEON_PASSWORD_B=pass2
 Otros flags útiles: `--fail-on` (`low|medium|high|critical|none`), `--baseline`
 (compara con un `findings.json` anterior), `--resume` (retoma desde checkpoint),
 `--dry-run` (muestra el plan sin red) y `--max-requests`/`--max-duration`.
+
+## Verificación rápida
+
+Tras una ejecución completa se genera el directorio de salida (`./reportes` por
+defecto) con:
+
+| Archivo | Contenido |
+| --- | --- |
+| `report.html` | Reporte legible en el navegador: resumen por severidad, matriz `endpoint x identidad` y evidencia de cada hallazgo. Ábrelo con `start reportes/report.html` (Windows) o `xdg-open reportes/report.html` (Linux). |
+| `findings.json` | Hallazgos estructurados (OWASP, severidad, evidencia, remediación); ideal para `jq` o integraciones. |
+| `findings.ndjson` | Los mismos hallazgos, uno por línea (streaming). |
+| `report.sarif` | Formato SARIF para GitHub Code Scanning u otras herramientas. |
+| `report.junit.xml` | Resultados en formato JUnit para pipelines de CI. |
+| `manifest.sha256` | Hashes de integridad de la evidencia. |
+| `checkpoint.json` | Estado de progreso para reanudar con `--resume`. |
+
+Cómo interpretarlos:
+- **`report.html`**: vista para humanos. Empieza por el resumen de severidades y
+  revisa cada tarjeta de hallazgo (petición, identidad usada y por qué la
+  respuesta es anómala).
+- **`findings.json`**: fuente para máquinas. Cada elemento trae `check_id`,
+  `owasp`, `severity`, `evidence` y `remediation`. Un `exit code 1` en CI indica
+  que se superó el umbral definido en `--fail-on`.
+
+> Si al ejecutar aparece `flag provided but not defined: -intrusive`, estás
+> usando un binario compilado viejo: vuelve a construirlo con `make build` (o
+> `go build -o bin/chamaleon ./cmd/audit`) antes de repetir el escaneo.
 
 ## Ética y uso responsable
 Esta herramienta es **exclusivamente académica** y se ejecuta **solo contra

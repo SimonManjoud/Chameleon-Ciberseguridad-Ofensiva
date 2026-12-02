@@ -15,7 +15,11 @@ type Redactor struct {
 
 func NewRedactor(keys ...string) *Redactor {
 	if len(keys) == 0 {
-		keys = []string{"password", "passwd", "secret", "token", "access_token", "refresh_token", "authorization", "api_key", "apikey", "credentials"}
+		keys = []string{
+			"password", "passwd", "secret", "token", "access_token", "refresh_token",
+			"auth_token", "jwt", "authorization", "api_key", "apikey", "x-api-key",
+			"private_key", "client_secret", "credentials",
+		}
 	}
 	alt := strings.Join(keys, "|")
 	re := regexp.MustCompile(`(?i)"(` + alt + `)"\s*:\s*("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)`)
@@ -40,10 +44,17 @@ func (r *Redactor) RedactBody(body []byte) []byte {
 	return body
 }
 
+// sensitiveHeaderMarkers: una cabecera se redacta si su nombre contiene alguna
+// de estas subcadenas (comparación case-insensitive). Cubre Authorization,
+// X-API-Key, X-Auth-Token, Cookie, Set-Cookie, X-Session-Id, etc.
+var sensitiveHeaderMarkers = []string{"token", "key", "secret", "auth", "cookie", "session"}
+
 func (r *Redactor) RedactHeader(name, value string) string {
-	switch strings.ToLower(name) {
-	case "authorization", "proxy-authorization", "cookie", "set-cookie":
-		return "[REDACTED]"
+	n := strings.ToLower(name)
+	for _, marker := range sensitiveHeaderMarkers {
+		if strings.Contains(n, marker) {
+			return "[REDACTED]"
+		}
 	}
 	return value
 }

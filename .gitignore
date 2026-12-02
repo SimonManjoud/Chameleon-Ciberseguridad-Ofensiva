@@ -1,0 +1,24 @@
+# IDE / editores
+.idea/
+.vscode/
+*.iml
+
+# Binarios compilados
+bin/
+*.exe
+*.test
+*.out
+
+# Temporales de IDE / sistema operativo
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Logs temporales
+*.log
+
+# Artefactos de escaneo (pueden contener datos sensibles)
+reportes/
+reportes-vampi/

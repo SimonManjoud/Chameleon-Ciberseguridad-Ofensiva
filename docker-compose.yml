@@ -1,9 +1,10 @@
 services:
   vampi:
-    # Fijar por digest (anteproyecto §3.7): obtener con
+    # Imagen fijada por digest (anteproyecto §3.7) para builds reproducibles.
+    # Digest obtenido el 2026-12-01 con:
     #   docker inspect --format='{{index .RepoDigests 0}}' erev0s/vampi:latest
-    # y reemplazar la línea siguiente por image: erev0s/vampi@sha256:<digest-real>
-    image: erev0s/vampi:latest
+    # Para actualizar: ejecutar el comando anterior y reemplazar el digest.
+    image: erev0s/vampi@sha256:0a5a224b6e14ae7da6a6ea265178ff71286ff903aec74adee98f660bb0e4ca12
     container_name: vampi_lab
     environment:
       - vulnerable=1

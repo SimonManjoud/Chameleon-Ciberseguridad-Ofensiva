@@ -93,7 +93,7 @@ func TestManifestHashVerifica(t *testing.T) {
 	if err := WriteJSON(dir, meta, fs); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteManifest(dir); err != nil {
+	if err := WriteManifest(dir, "findings.json"); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "manifest.sha256"))
@@ -105,5 +105,58 @@ func TestManifestHashVerifica(t *testing.T) {
 	sum := sha256.Sum256(data)
 	if entries["findings.json"] != hex.EncodeToString(sum[:]) {
 		t.Fatal("el manifest debe verificar el hash real del artefacto")
+	}
+}
+
+// 0 hallazgos no debe serializar "findings": null.
+func TestWriteJSONZeroFindings(t *testing.T) {
+	dir := t.TempDir()
+	meta, _ := sample()
+	if err := WriteJSON(dir, meta, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "findings.json"))
+	if !strings.Contains(string(b), `"findings": []`) {
+		t.Fatalf("0 hallazgos debe serializar findings como [] y no null: %s", b)
+	}
+}
+
+// 0 hallazgos no debe serializar "results": null en SARIF.
+func TestSARIFZeroFindings(t *testing.T) {
+	dir := t.TempDir()
+	meta, _ := sample()
+	if err := WriteSARIF(dir, meta, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "report.sarif"))
+	if !strings.Contains(string(b), `"results": []`) {
+		t.Fatalf("0 hallazgos debe serializar results como [] y no null: %s", b)
+	}
+}
+
+// El manifiesto solo cubre los archivos de la corrida actual.
+func TestManifestOnlyIncludesGivenFiles(t *testing.T) {
+	dir := t.TempDir()
+	meta, fs := sample()
+	if err := WriteJSON(dir, meta, fs); err != nil {
+		t.Fatal(err)
+	}
+	// artefacto de una corrida anterior que NO debe entrar al manifiesto
+	if err := os.WriteFile(filepath.Join(dir, "report.html"), []byte("viejo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteManifest(dir, "findings.json"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "manifest.sha256"))
+	var entries map[string]string
+	if err := json.Unmarshal(b, &entries); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := entries["report.html"]; ok {
+		t.Fatal("el manifiesto no debe incluir archivos de corridas viejas")
+	}
+	if _, ok := entries["findings.json"]; !ok {
+		t.Fatal("el manifiesto debe incluir los archivos de la corrida actual")
 	}
 }

@@ -43,6 +43,30 @@ func TestRedactHeader(t *testing.T) {
 	}
 }
 
+func TestRedactHeaderSensitiveSubstrings(t *testing.T) {
+	r := DefaultRedactor()
+	sensitive := []string{"X-API-Key", "X-Auth-Token", "X-Secret", "Set-Cookie", "X-Session-Id", "Proxy-Authorization"}
+	for _, h := range sensitive {
+		if got := r.RedactHeader(h, "valor-secreto"); got != "[REDACTED]" {
+			t.Fatalf("%s debe redactarse, got %q", h, got)
+		}
+	}
+}
+
+func TestRedactsExpandedJSONKeys(t *testing.T) {
+	r := DefaultRedactor()
+	in := []byte(`{"auth_token":"aaa111","jwt":"bbb222","private_key":"ccc333","client_secret":"ddd444","x-api-key":"eee555"}`)
+	out := string(r.RedactBody(in))
+	for _, leak := range []string{"aaa111", "bbb222", "ccc333", "ddd444", "eee555"} {
+		if strings.Contains(out, leak) {
+			t.Fatalf("fuga de valor sensible %q en %s", leak, out)
+		}
+	}
+	if strings.Count(out, "[REDACTED]") != 5 {
+		t.Fatalf("deben redactarse las 5 claves: %s", out)
+	}
+}
+
 func FuzzRedactor(f *testing.F) {
 	f.Add([]byte(`{"password":"x"}`))
 	f.Fuzz(func(t *testing.T, b []byte) {
