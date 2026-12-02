@@ -42,7 +42,7 @@ func (c MisconfigCheck) Run(ctx context.Context, api core.TargetClient, ep core.
 			// OBS-2: secretos en JSON de depuración = recolección desde repositorio
 			// expuesto (T1213) + descubrimiento activo (T1595.003). NO T1552.001.
 			fs = append(fs, c.finding(ep, out, "debug-json",
-				[]string{"CWE-16", "CWE-209"}, []string{"T1595.003", "T1213"},
+				[]string{"CWE-489", "CWE-200"}, []string{"T1595.003", "T1213"},
 				sev, core.ConfidenceHigh,
 				fmt.Sprintf("Endpoint de depuración %s expone datos sensibles sin autenticación", ep.Path)))
 		}
@@ -50,14 +50,14 @@ func (c MisconfigCheck) Run(ctx context.Context, api core.TargetClient, ep core.
 		if looksLikeConfigFile(out.Body) {
 			// OBS-2: archivo de configuración DESCARGABLE sí es T1552.001.
 			fs = append(fs, c.finding(ep, out, "env-file",
-				[]string{"CWE-16", "CWE-538"}, []string{"T1595.003", "T1552.001"},
+				[]string{"CWE-538", "CWE-200"}, []string{"T1595.003", "T1552.001"},
 				core.SeverityCritical, core.ConfidenceHigh,
 				fmt.Sprintf("Archivo de configuración descargable %s expuesto (credenciales en archivo)", ep.Path)))
 		}
 	case strings.Contains(lower, "swagger") || strings.Contains(lower, "openapi"):
 		if bytes.Contains(out.Body, []byte("paths")) || bytes.Contains(out.Body, []byte("swagger")) {
 			fs = append(fs, c.finding(ep, out, "swagger",
-				[]string{"CWE-16"}, []string{"T1595.003"},
+				[]string{"CWE-200"}, []string{"T1595.003"},
 				core.SeverityLow, core.ConfidenceMedium,
 				fmt.Sprintf("Especificación Swagger/OpenAPI expuesta públicamente en %s", ep.Path)))
 		}
@@ -66,7 +66,7 @@ func (c MisconfigCheck) Run(ctx context.Context, api core.TargetClient, ep core.
 	// Cabeceras y CORS: hallazgos scan-wide; el engine los deduplica por clave estable.
 	if out.Header.Get("X-Content-Type-Options") == "" {
 		fs = append(fs, c.finding(ep, out, "headers",
-			[]string{"CWE-16", "CWE-693"}, []string{"T1595.002"},
+			[]string{"CWE-693"}, []string{"T1595.002"},
 			core.SeverityLow, core.ConfidenceHigh,
 			"Falta cabecera de seguridad X-Content-Type-Options"))
 	}

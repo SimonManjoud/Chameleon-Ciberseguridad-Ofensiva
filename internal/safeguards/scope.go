@@ -109,3 +109,17 @@ func (s *Scope) hostAllowed(h string) bool {
 	}
 	return false
 }
+
+// AllowHost declara un dominio de prueba autorizado. La IP resuelta aún debe
+// pasar checkIP (loopback o CIDR autorizado): declarar el host no salta el scope.
+func (s *Scope) AllowHost(host string) error {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return fmt.Errorf("host vacío")
+	}
+	if net.ParseIP(host) != nil {
+		return fmt.Errorf("para IPs use --allow-cidr: %s", host)
+	}
+	s.AllowedHosts[host] = true
+	return nil
+}

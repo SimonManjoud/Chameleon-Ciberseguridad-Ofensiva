@@ -54,14 +54,16 @@ func (s *NDSink) Close() error {
 	return s.f.Close()
 }
 
-// ReadFindings arma el reporte LEYENDO el NDJSON, no un slice en RAM (R2).
+// ReadFindings arma el reporte LEYENDO el NDJSON (R2) y deduplica por clave
+// estable: un crash entre Write y checkpoint no debe duplicar hallazgos.
 func ReadFindings(path string) ([]core.Finding, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	out := make([]core.Finding, 0)
+	var out []core.Finding
+	seen := map[string]bool{}
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	for sc.Scan() {
@@ -73,7 +75,49 @@ func ReadFindings(path string) ([]core.Finding, error) {
 		if err := json.Unmarshal(line, &fd); err != nil {
 			return nil, fmt.Errorf("NDJSON corrupto: %w", err)
 		}
+		key := fd.DedupKey()
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		out = append(out, fd)
 	}
 	return out, sc.Err()
+}
+
+// WriteNDJSON reescribe el NDJSON canónico (ordenado y deduplicado) de forma
+// atómica: temp + rename, con el archivo cerrado antes del rename (Windows).
+func WriteNDJSON(path string, findings []core.Finding) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	w := bufio.NewWriter(f)
+	for _, fd := range findings {
+		b, err := json.Marshal(fd)
+		if err != nil {
+			f.Close()
+			return err
+		}
+		if _, err := w.Write(append(b, '\n')); err != nil {
+			f.Close()
+			return err
+		}
+	}
+	if err := w.Flush(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }

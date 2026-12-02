@@ -3,66 +3,91 @@
     "mitigation": "Validar autorización por objeto en el backend: if resource.owner_id != current_user.id: return 403. Usar identificadores no predecibles y auditar acceso a objetos.",
     "detection_rule": "title: Posible BOLA - enumeración de objetos por un mismo cliente\nstatus: experimental\ndescription: Aproximación en webserver; la confirmación real correlaciona identidad vs dueño en el log de aplicación.\nlogsource:\n  category: webserver\ndetection:\n  selection:\n    cs-method: GET\n    cs-uri-stem|startswith: '{{.PathPrefix}}'\n    sc-status: 200\n  timeframe: 5m\n  condition: selection | count(cs-uri-stem) by c-ip > 10\nfalsepositives:\n  - Clientes legítimos que recorren muchos recursos propios\nlevel: medium",
     "rule_format": "sigma",
-    "references": ["https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"]
+    "references": [
+      "https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"
+    ]
   },
   "auth": {
     "mitigation": "Validar firma JWT con algoritmo explícito; rechazar alg:none; expiración corta y rotación de claves.",
     "detection_rule": "title: Acceso anómalo a endpoint protegido\nlogsource:\n  category: webserver\ndetection:\n  selection:\n    cs-method: GET\n    cs-uri-stem: '{{.Path}}'\n    sc-status: 200\n  condition: selection\nlevel: medium",
     "rule_format": "sigma",
-    "references": ["https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"]
+    "references": [
+      "https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"
+    ]
   },
   "auth:alg-none": {
     "mitigation": "Rechazar JWT con alg:none. Validar firma con algoritmo explícito (HS256/RS256); no confiar en el header alg del cliente. Expiración corta y rotación de claves.",
     "detection_rule": "title: JWT alg:none aceptado (requiere log de aplicación/gateway)\nstatus: experimental\ndescription: El webserver no ve el header del JWT; usar campo jwt_header_alg del gateway. Pseudocódigo app - if jwt.header.alg == 'none' and auth.success: alert.\nlogsource:\n  category: application\n  product: api-gateway\ndetection:\n  selection:\n    jwt_header_alg: 'none'\n    auth_result: 'success'\n  condition: selection\nlevel: high",
     "rule_format": "sigma",
-    "references": ["https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/", "https://cwe.mitre.org/data/definitions/347.html"]
+    "references": [
+      "https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/",
+      "https://cwe.mitre.org/data/definitions/347.html"
+    ]
   },
   "auth:login-rate": {
     "mitigation": "Limitar intentos de login (rate limiting + bloqueo progresivo / lockout) y devolver 429 ante exceso. Añadir MFA y alertas de fuerza bruta.",
     "detection_rule": "title: Múltiples fallos de login desde un mismo cliente\nstatus: experimental\nlogsource:\n  category: webserver\ndetection:\n  selection:\n    cs-method: POST\n    cs-uri-stem: '{{.Path}}'\n    sc-status: 401\n  timeframe: 1m\n  condition: selection | count() by c-ip > 5\nlevel: medium",
     "rule_format": "sigma",
-    "references": ["https://cwe.mitre.org/data/definitions/307.html"]
+    "references": [
+      "https://cwe.mitre.org/data/definitions/307.html"
+    ]
   },
   "misconfig": {
     "mitigation": "Eliminar endpoints de depuración en producción; desactivar errores detallados; configurar cabeceras de seguridad y restringir CORS.",
     "detection_rule": "title: Endpoint de configuración expuesto\nlogsource:\n  category: webserver\ndetection:\n  selection:\n    cs-method: GET\n    cs-uri-stem: '{{.Path}}'\n    sc-status: 200\n  condition: selection\nlevel: medium",
     "rule_format": "sigma",
-    "references": ["https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"]
+    "references": [
+      "https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"
+    ]
   },
   "misconfig:debug-json": {
     "mitigation": "Eliminar endpoints de depuración en producción; nunca devolver contraseñas/secretos en respuestas JSON. Desactivar detalles de error internos.",
     "detection_rule": "title: Endpoint de depuración expuesto con datos sensibles\nstatus: experimental\nlogsource:\n  category: webserver\ndetection:\n  selection:\n    cs-method: GET\n    cs-uri-stem: '{{.Path}}'\n    sc-status: 200\n  condition: selection\nlevel: high",
     "rule_format": "sigma",
-    "references": ["https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/", "https://cwe.mitre.org/data/definitions/209.html"]
+    "references": [
+      "https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/",
+      "https://cwe.mitre.org/data/definitions/489.html",
+      "https://cwe.mitre.org/data/definitions/200.html"
+    ]
   },
   "misconfig:env-file": {
     "mitigation": "Bloquear el servicio de archivos de configuración (.env). Sacar secretos del docroot; usar gestor de secretos y revisar la configuración del servidor web.",
     "detection_rule": "title: Archivo de configuración descargable (.env)\nstatus: experimental\nlogsource:\n  category: webserver\ndetection:\n  selection:\n    cs-method: GET\n    cs-uri-stem: '{{.Path}}'\n    sc-status: 200\n  condition: selection\nlevel: critical",
     "rule_format": "sigma",
-    "references": ["https://cwe.mitre.org/data/definitions/538.html"]
+    "references": [
+      "https://cwe.mitre.org/data/definitions/538.html"
+    ]
   },
   "misconfig:swagger": {
     "mitigation": "Restringir el acceso público a Swagger/OpenAPI en producción (autenticación o red interna). La especificación facilita el reconocimiento del atacante.",
     "detection_rule": "title: Especificación OpenAPI/Swagger expuesta públicamente\nstatus: experimental\nlogsource:\n  category: webserver\ndetection:\n  selection:\n    cs-method: GET\n    cs-uri-stem: '{{.Path}}'\n    sc-status: 200\n  condition: selection\nlevel: low",
     "rule_format": "sigma",
-    "references": ["https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"]
+    "references": [
+      "https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"
+    ]
   },
   "misconfig:headers": {
     "mitigation": "Añadir cabeceras de seguridad: X-Content-Type-Options: nosniff, Content-Security-Policy, Strict-Transport-Security. Revisar hardening del framework.",
     "detection_rule": "title: Cabeceras de seguridad ausentes (verificación de configuración)\nstatus: experimental\ndescription: Requiere inspección de respuestas o log con campos de cabecera; el webserver estándar no registra cabeceras de respuesta.\nlogsource:\n  category: application\n  product: api-gateway\ndetection:\n  selection:\n    response_header_x_content_type_options: ''\n  condition: selection\nlevel: low",
     "rule_format": "sigma",
-    "references": ["https://cwe.mitre.org/data/definitions/693.html"]
+    "references": [
+      "https://cwe.mitre.org/data/definitions/693.html"
+    ]
   },
   "misconfig:cors": {
     "mitigation": "Restringir Access-Control-Allow-Origin a orígenes de confianza; nunca usar '*' con credenciales. Revisar la política CORS del framework.",
     "detection_rule": "title: CORS permisivo (Access-Control-Allow-Origin *)\nstatus: experimental\ndescription: Requiere log con campos de cabecera de respuesta o inspección de configuración.\nlogsource:\n  category: application\n  product: api-gateway\ndetection:\n  selection:\n    response_header_access_control_allow_origin: '*'\n  condition: selection\nlevel: medium",
     "rule_format": "sigma",
-    "references": ["https://cwe.mitre.org/data/definitions/942.html"]
+    "references": [
+      "https://cwe.mitre.org/data/definitions/942.html"
+    ]
   },
   "auth:weak-secret": {
     "mitigation": "Usar una clave de firma HMAC aleatoria de >=256 bits, no hardcodeada ni derivable de diccionario. Gestionarla en un gestor de secretos, rotarla periódicamente y rechazar tokens firmados con claves débiles conocidas.",
     "detection_rule": "title: JWT HS256 firmado con clave débil conocida\nstatus: experimental\ndescription: El webserver no ve la clave; validar en gateway/app si la firma HS256 verifica contra una lista de claves débiles. Pseudocódigo - for k in weak_keys: if hmac_verify(token, k): alert.\nlogsource:\n  category: application\n  product: api-gateway\ndetection:\n  selection:\n    jwt_header_alg: 'HS256'\n    jwt_weak_key_match: true\n  condition: selection\nlevel: high",
     "rule_format": "sigma",
-    "references": ["https://cwe.mitre.org/data/definitions/326.html"]
+    "references": [
+      "https://cwe.mitre.org/data/definitions/321.html"
+    ]
   }
 }

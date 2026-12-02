@@ -3,6 +3,7 @@ package checks
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -15,6 +16,22 @@ type BolaCheck struct{ Red core.Redactor }
 func (BolaCheck) ID() string      { return "bola" }
 func (BolaCheck) OWASP() string   { return "API1:2023" }
 func (BolaCheck) Intrusive() bool { return true }
+
+// ownerFromBody extrae el dueño real declarado por la API (owner/user).
+// Evita atribuir la propiedad al usuario equivocado cuando el recurso
+// pertenece a un tercero (p. ej. admin) y no al usuario B.
+func ownerFromBody(body []byte) string {
+	var doc map[string]any
+	if json.Unmarshal(body, &doc) != nil {
+		return ""
+	}
+	for _, k := range []string{"owner", "user"} {
+		if s, ok := doc[k].(string); ok && s != "" {
+			return s
+		}
+	}
+	return ""
+}
 
 func (c BolaCheck) Run(ctx context.Context, api core.TargetClient, ep core.Endpoint, ids *core.IdentityStore) ([]core.Finding, error) {
 	if ep.Method != http.MethodGet || len(ep.Params) == 0 {
@@ -51,30 +68,44 @@ func (c BolaCheck) Run(ctx context.Context, api core.TargetClient, ep core.Endpo
 		if anon.Status != http.StatusUnauthorized && anon.Status != http.StatusForbidden {
 			continue
 		}
-		// SEGUNDA señal (R12): el no-dueño recibe EXACTAMENTE el mismo recurso
-		// que el dueño, y el marcador sensible está presente. Un 200 solo no basta.
+		// SEGUNDA señal (R12): cuerpo idéntico + marcador sensible. Un 200 solo no basta.
 		sameBody := len(attack.Body) > 0 && bytes.Equal(attack.Body, owner.Body)
 		marker := resB.SensitiveMarker == "" || bytes.Contains(attack.Body, []byte(resB.SensitiveMarker))
 		if !sameBody || !marker {
 			continue
 		}
-		attack.Evidence.Label, attack.Evidence.Role = "attack", "userA"
-		owner.Evidence.Label, owner.Evidence.Role = "baseline", "userB"
-		anon.Evidence.Label, anon.Evidence.Role = "control", "anonymous"
-
-		ownerName := resB.OwnerUsername
-		if ownerName == "" {
-			ownerName = ids.UserB.Username
+		// Dueño real declarado por la respuesta; fallback a metadatos de cosecha.
+		realOwner := ownerFromBody(attack.Body)
+		if realOwner == "" {
+			realOwner = resB.OwnerUsername
 		}
+		if realOwner == "" {
+			realOwner = ids.UserB.Username
+		}
+		// Si el recurso es del propio atacante, no es BOLA.
+		if realOwner == ids.UserA.Username {
+			continue
+		}
+		attack.Evidence.Label, attack.Evidence.Role = "attack", "userA"
+		anon.Evidence.Label, anon.Evidence.Role = "control", "anonymous"
+		// La segunda petición solo es "dueño" si userB es realmente el dueño.
+		baselineLabel, secondSignal := "baseline", "cuerpo idéntico al del dueño"
+		if realOwner != ids.UserB.Username {
+			baselineLabel, secondSignal = "corroboration", "cuerpo idéntico al de otro usuario no dueño"
+		}
+		owner.Evidence.Label, owner.Evidence.Role = baselineLabel, "userB"
 		findings = append(findings, core.Finding{
 			CheckID: "bola",
 			OWASP:   "API1:2023", CWE: []string{"CWE-639", "CWE-285"},
-			MITRE:    []string{"T1087", "T1213"},
+			// T1213: recolección de datos de otros usuarios. El descubrimiento de IDs
+			// de objeto se mapea en reconocimiento (T1595.003); T1087 (Account
+			// Discovery) no aplica a objetos de negocio, solo a cuentas.
+			MITRE:    []string{"T1213"},
 			Severity: core.SeverityHigh, Confidence: core.ConfidenceHigh,
 			Intrusive: true,
 			Summary: fmt.Sprintf(
-				"BOLA confirmada: el token de %s accedió al recurso %s perteneciente a %s (cuerpo idéntico al del dueño)",
-				ids.UserA.Username, resB.Value, ownerName),
+				"BOLA confirmada: el token de %s accedió al recurso %s perteneciente a %s (%s)",
+				ids.UserA.Username, resB.Value, realOwner, secondSignal),
 			Endpoint:   ep,
 			Resource:   resB.Value,
 			Evidence:   []core.Evidence{attack.Evidence, owner.Evidence, anon.Evidence},
