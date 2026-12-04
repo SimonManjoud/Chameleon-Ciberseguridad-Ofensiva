@@ -26,3 +26,17 @@ func TestParseFlagsRejectsBadFailOn(t *testing.T) {
 		t.Fatal("fail-on inválido debe fallar")
 	}
 }
+
+// WIZ-06: --wizard no exige --target.
+func TestParseFlagsWizardNeedsNoTarget(t *testing.T) {
+	if _, err := parseFlags([]string{"--wizard"}); err != nil {
+		t.Fatal("--wizard no debe exigir --target")
+	}
+}
+
+// WIZ-07: --wizard + --non-interactive es contradictorio ⇒ fail-closed (R9).
+func TestParseFlagsWizardRejectsNonInteractive(t *testing.T) {
+	if _, err := parseFlags([]string{"--wizard", "--non-interactive"}); err == nil {
+		t.Fatal("wizard + non-interactive debe fallar")
+	}
+}

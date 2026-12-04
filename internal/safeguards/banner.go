@@ -55,3 +55,5 @@ func ConfirmBanner(out io.Writer, in io.Reader, target string, nonInteractive, a
 	}
 	return time.Time{}, false
 }
+
+func Banner(target string) string { return fmt.Sprintf(bannerTpl, target) }

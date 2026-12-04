@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"flag"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/chamaleon/audit-tool/internal/engine"
 	"github.com/chamaleon/audit-tool/internal/safeguards"
+	"github.com/chamaleon/audit-tool/internal/wizard" // NUEVO
 )
 
 type cliConfig struct {
@@ -19,6 +21,7 @@ type cliConfig struct {
 	nonInteractive, iHaveAuthorization, intrusive      bool
 	allowCIDR, failOn, baseline                        string
 	dryRun, resume                                     bool
+	wizard                                             bool // NUEVO
 	seed                                               int64
 	rate                                               float64
 	maxRequests                                        int64
@@ -51,10 +54,19 @@ func parseFlags(args []string) (*cliConfig, error) {
 	fs.DurationVar(&cfg.maxDuration, "max-duration", 2*time.Minute, "Duración máxima")
 	fs.IntVar(&cfg.workers, "workers", 4, "Workers concurrentes (global=por-host)")
 	fs.StringVar(&cfg.allowHost, "allow-host", "", "Dominios de prueba declarados (coma)")
+	fs.BoolVar(&cfg.wizard, "wizard", false, "Asistente interactivo paso a paso (requiere TTY)") // NUEVO
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
-	if cfg.target == "" {
+	// NUEVO: el asistente configura todo; combinaciones ambiguas se rechazan.
+	if cfg.wizard {
+		if cfg.nonInteractive {
+			return nil, fmt.Errorf("--wizard no se combina con --non-interactive")
+		}
+		if cfg.target != "" {
+			return nil, fmt.Errorf("--wizard pregunta el objetivo; no use --target")
+		}
+	} else if cfg.target == "" {
 		return nil, fmt.Errorf("--target es obligatorio")
 	}
 	switch cfg.module {
@@ -75,21 +87,69 @@ func isTTY(f *os.File) bool {
 	return err == nil && st.Mode()&os.ModeCharDevice != 0
 }
 
-func main() {
-	cfg, err := parseFlags(os.Args[1:])
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "error de configuración:", err)
-		os.Exit(2)
+func splitList(csv string) []string {
+	var out []string
+	for _, v := range strings.Split(csv, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
 	}
+	return out
+}
 
-	// Sin TTY en stdin => no interactivo (cero prompts en CI, R9).
-	nonInteractive := cfg.nonInteractive || !isTTY(os.Stdin)
-	authorized := cfg.iHaveAuthorization || os.Getenv("CHAMALEON_AUTHORIZED") == "1"
+// pause evita que la ventana se cierre al instante tras un doble clic.
+func pause() {
+	if isTTY(os.Stdin) {
+		fmt.Fprint(os.Stderr, "\nPresione Enter para cerrar la ventana...")
+		_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+	}
+}
 
-	acceptance, ok := safeguards.ConfirmBanner(os.Stderr, os.Stdin, cfg.target, nonInteractive, authorized)
-	if !ok {
-		fmt.Fprintln(os.Stderr, "autorización rechazada; ejecución abortada")
-		os.Exit(2)
+func main() {
+	// NUEVO: sin argumentos + TTY (doble clic del .exe) => asistente automático.
+	autoWizard := len(os.Args) == 1 && isTTY(os.Stdin)
+	var cfg *cliConfig
+	if !autoWizard {
+		var err error
+		cfg, err = parseFlags(os.Args[1:])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error de configuración:", err)
+			os.Exit(2)
+		}
+	}
+	wizardMode := autoWizard || (cfg != nil && cfg.wizard)
+
+	var opts engine.Options
+	if wizardMode {
+		// NUEVO: fail-closed (R9): el asistente exige terminal interactiva.
+		if !isTTY(os.Stdin) {
+			fmt.Fprintln(os.Stderr, "error: --wizard requiere una terminal interactiva; en CI use los flags")
+			os.Exit(2)
+		}
+		var ok bool
+		opts, ok = wizard.Run(os.Stdin, os.Stderr)
+		if !ok {
+			fmt.Fprintln(os.Stderr, "asistente cancelado; no se ejecutó ninguna prueba")
+			pause()
+			os.Exit(2)
+		}
+	} else {
+		// Camino original por flags: idéntico al actual.
+		nonInteractive := cfg.nonInteractive || !isTTY(os.Stdin)
+		authorized := cfg.iHaveAuthorization || os.Getenv("CHAMALEON_AUTHORIZED") == "1"
+		acceptance, ok := safeguards.ConfirmBanner(os.Stderr, os.Stdin, cfg.target, nonInteractive, authorized)
+		if !ok {
+			fmt.Fprintln(os.Stderr, "autorización rechazada; ejecución abortada")
+			os.Exit(2)
+		}
+		opts = engine.Options{
+			Target: cfg.target, Spec: cfg.spec, Module: cfg.module, Output: cfg.output,
+			Format: cfg.format, UserA: cfg.userA, UserB: cfg.userB, Seed: cfg.seed,
+			RateRPS: cfg.rate, MaxRequests: cfg.maxRequests, MaxDuration: cfg.maxDuration,
+			Acceptance: acceptance, Intrusive: cfg.intrusive, FailOn: cfg.failOn,
+			DryRun: cfg.dryRun, Resume: cfg.resume, Baseline: cfg.baseline,
+			AllowCIDRs: splitList(cfg.allowCIDR), Workers: cfg.workers, AllowHosts: splitList(cfg.allowHost),
+		}
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -105,34 +165,13 @@ func main() {
 		os.Exit(130)
 	}()
 
-	var cidrs []string
-	if cfg.allowCIDR != "" {
-		for _, c := range strings.Split(cfg.allowCIDR, ",") {
-			if c = strings.TrimSpace(c); c != "" {
-				cidrs = append(cidrs, c)
-			}
-		}
-	}
-
-	var hosts []string
-	if cfg.allowHost != "" {
-		for _, h := range strings.Split(cfg.allowHost, ",") {
-			if h = strings.TrimSpace(h); h != "" {
-				hosts = append(hosts, h)
-			}
-		}
-	}
-
-	code, err := engine.Run(ctx, engine.Options{
-		Target: cfg.target, Spec: cfg.spec, Module: cfg.module, Output: cfg.output,
-		Format: cfg.format, UserA: cfg.userA, UserB: cfg.userB, Seed: cfg.seed,
-		RateRPS: cfg.rate, MaxRequests: cfg.maxRequests, MaxDuration: cfg.maxDuration,
-		Acceptance: acceptance, Intrusive: cfg.intrusive, FailOn: cfg.failOn,
-		DryRun: cfg.dryRun, Resume: cfg.resume, Baseline: cfg.baseline,
-		AllowCIDRs: cidrs, Workers: cfg.workers, AllowHosts: hosts,
-	})
+	code, err := engine.Run(ctx, opts)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
+	}
+	if wizardMode { // NUEVO: cierre amigable para doble clic.
+		fmt.Fprintf(os.Stderr, "\nReportes en: %s\n", opts.Output)
+		pause()
 	}
 	os.Exit(code)
 }
