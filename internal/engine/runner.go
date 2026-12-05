@@ -520,7 +520,7 @@ func Run(ctx context.Context, opts Options) (int, error) {
 	sort.Strings(allowedHosts)
 
 	meta := report.Meta{
-		Tool: "Chamaleon", ToolVersion: toolVersion(), RulesetVersion: remediation.RulesetVersion,
+		Tool: "Chameleon", ToolVersion: toolVersion(), RulesetVersion: remediation.RulesetVersion,
 		RunID:  shortHash(fmt.Sprintf("%s|%d", opts.Target, started.UnixNano())),
 		Target: opts.Target, StartedAt: started, FinishedAt: time.Now(),
 		AcceptanceStamp: opts.Acceptance, Seed: opts.Seed, Intrusive: opts.Intrusive,

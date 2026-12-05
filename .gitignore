@@ -3,12 +3,6 @@
 .vscode/
 *.iml
 
-# Binarios compilados
-bin/
-*.exe
-*.test
-*.out
-
 # Temporales de IDE / sistema operativo
 *.swp
 *.swo

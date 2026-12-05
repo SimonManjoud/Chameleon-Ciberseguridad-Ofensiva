@@ -22,10 +22,7 @@ import (
 	"github.com/chamaleon/audit-tool/internal/transport"
 )
 
-const header = `============================================================
- Chamaleon — Asistente de Auditoría Ofensiva (paso a paso)
-============================================================
-Configura y ejecuta la auditoría sobre el laboratorio autorizado.
+const header = `Configura y ejecuta la auditoría sobre el laboratorio autorizado.
 Los secretos se piden con entrada oculta y NO se guardan en disco.
 Ctrl+C cancela en cualquier momento antes de ejecutar.
 `
@@ -50,6 +47,7 @@ func (w *wizard) run() (engine.Options, bool) {
 		Seed: 1, RateRPS: 20, MaxRequests: 1000, MaxDuration: 2 * time.Minute,
 		Workers: 4, FailOn: "low", Intrusive: true,
 	}
+	PrintLogo(w.out)
 	fmt.Fprint(w.out, header)
 
 	// Paso 1: objetivo (validación local de scope, SIN tráfico al objetivo).
