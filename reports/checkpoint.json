@@ -1,0 +1,18 @@
+{
+  "seed": 1,
+  "target": "http://127.0.0.1:5000",
+  "module": "misconfig",
+  "spec_hash": "65b975f6f27e2d7b",
+  "completed": [
+    "misconfig|GET|/.env",
+    "misconfig|GET|/books/v1",
+    "misconfig|GET|/books/v1/{book_title}",
+    "misconfig|GET|/me",
+    "misconfig|GET|/openapi.json",
+    "misconfig|GET|/swagger.json",
+    "misconfig|GET|/users/v1/_debug",
+    "misconfig|GET|/users/v1/me",
+    "misconfig|POST|/users/v1/login"
+  ],
+  "updated_at": "2026-12-05T16:25:02.2074233-04:00"
+}

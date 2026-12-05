@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/chamaleon/audit-tool/internal/dashboard"
 	"github.com/chamaleon/audit-tool/internal/engine"
 	"github.com/chamaleon/audit-tool/internal/safeguards"
 	"github.com/chamaleon/audit-tool/internal/wizard" // NUEVO
@@ -20,13 +21,14 @@ type cliConfig struct {
 	target, spec, userA, userB, module, output, format string
 	nonInteractive, iHaveAuthorization, intrusive      bool
 	allowCIDR, failOn, baseline                        string
-	dryRun, resume                                     bool
+	dryRun, resume, serve                              bool
 	wizard                                             bool // NUEVO
 	seed                                               int64
 	rate                                               float64
 	maxRequests                                        int64
 	maxDuration                                        time.Duration
 	workers                                            int
+	servePort                                          int
 	allowHost                                          string
 }
 
@@ -47,6 +49,8 @@ func parseFlags(args []string) (*cliConfig, error) {
 	fs.StringVar(&cfg.failOn, "fail-on", "low", "Umbral de severidad para exit 1: low|medium|high|critical|none")
 	fs.StringVar(&cfg.baseline, "baseline", "", "findings.json previo para distinguir nuevos/conocidos")
 	fs.BoolVar(&cfg.dryRun, "dry-run", false, "Muestra el plan sin tocar la red")
+	fs.BoolVar(&cfg.serve, "serve", false, "Muestra el escaneo en http://localhost:8080 hasta Ctrl+C")
+	fs.IntVar(&cfg.servePort, "serve-port", dashboard.DefaultPort, "Puerto local del dashboard con --serve")
 	fs.BoolVar(&cfg.resume, "resume", false, "Retoma desde checkpoint sin repetir")
 	fs.Int64Var(&cfg.seed, "seed", 1, "Semilla reproducible")
 	fs.Float64Var(&cfg.rate, "rate", 20, "Peticiones por segundo")
@@ -68,6 +72,12 @@ func parseFlags(args []string) (*cliConfig, error) {
 		}
 	} else if cfg.target == "" {
 		return nil, fmt.Errorf("--target es obligatorio")
+	}
+	if cfg.serve && cfg.dryRun {
+		return nil, fmt.Errorf("--serve y --dry-run son incompatibles")
+	}
+	if cfg.serve && (cfg.servePort < 1 || cfg.servePort > 65535) {
+		return nil, fmt.Errorf("--serve-port debe estar entre 1 y 65535")
 	}
 	switch cfg.module {
 	case "bola", "auth", "misconfig", "all":
@@ -106,6 +116,10 @@ func pause() {
 }
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	// NUEVO: sin argumentos + TTY (doble clic del .exe) => asistente automático.
 	autoWizard := len(os.Args) == 1 && isTTY(os.Stdin)
 	var cfg *cliConfig
@@ -114,24 +128,63 @@ func main() {
 		cfg, err = parseFlags(os.Args[1:])
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "error de configuración:", err)
-			os.Exit(2)
+			return 2
 		}
 	}
 	wizardMode := autoWizard || (cfg != nil && cfg.wizard)
+	if wizardMode && !isTTY(os.Stdin) {
+		fmt.Fprintln(os.Stderr, "error: --wizard requiere una terminal interactiva; en CI use los flags")
+		return 2
+	}
+
+	var scan *dashboard.Scan
+	var server *dashboard.Server
+	if wizardMode && (autoWizard || cfg.serve) {
+		scan = dashboard.NewWizardScan()
+		var err error
+		if autoWizard {
+			server, err = startWizardDashboard(scan)
+		} else {
+			server, err = dashboard.Start(scan, cfg.servePort)
+		}
+		if err != nil {
+			if !autoWizard {
+				fmt.Fprintln(os.Stderr, "error:", err)
+				return 2
+			}
+			fmt.Fprintln(os.Stderr, "[dashboard] no se pudo iniciar:", err)
+			scan = nil
+		} else {
+			defer server.Close()
+			fmt.Fprintln(os.Stderr, "[dashboard]", server.URL)
+			if autoWizard && isTTY(os.Stderr) {
+				if err := openWizardDashboard(server.URL); err != nil {
+					fmt.Fprintln(os.Stderr, "[dashboard] puedes abrir la dirección en tu navegador")
+				}
+			}
+		}
+	}
 
 	var opts engine.Options
 	if wizardMode {
-		// NUEVO: fail-closed (R9): el asistente exige terminal interactiva.
-		if !isTTY(os.Stdin) {
-			fmt.Fprintln(os.Stderr, "error: --wizard requiere una terminal interactiva; en CI use los flags")
-			os.Exit(2)
+		var onProgress func(wizard.Progress)
+		if scan != nil {
+			onProgress = func(p wizard.Progress) {
+				scan.Configure(p.Target, p.Module, p.AwaitingConfirmation)
+			}
 		}
 		var ok bool
-		opts, ok = wizard.Run(os.Stdin, os.Stderr)
+		opts, ok = wizard.Run(os.Stdin, os.Stderr, onProgress)
 		if !ok {
 			fmt.Fprintln(os.Stderr, "asistente cancelado; no se ejecutó ninguna prueba")
+			if scan != nil {
+				scan.CancelSetup()
+			}
 			pause()
-			os.Exit(2)
+			return 2
+		}
+		if scan != nil {
+			scan.Begin()
 		}
 	} else {
 		// Camino original por flags: idéntico al actual.
@@ -143,7 +196,7 @@ func main() {
 		acceptance, ok := safeguards.ConfirmBanner(os.Stderr, os.Stdin, cfg.target, nonInteractive, authorized)
 		if !ok {
 			fmt.Fprintln(os.Stderr, "autorización rechazada; ejecución abortada")
-			os.Exit(2)
+			return 2
 		}
 		opts = engine.Options{
 			Target: cfg.target, Spec: cfg.spec, Module: cfg.module, Output: cfg.output,
@@ -159,6 +212,7 @@ func main() {
 	defer cancel()
 	sig := make(chan os.Signal, 2)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
 	go func() {
 		<-sig
 		fmt.Fprintln(os.Stderr, "interrupción: drenando, flush y checkpoint...")
@@ -168,13 +222,58 @@ func main() {
 		os.Exit(130)
 	}()
 
+	if !wizardMode && cfg.serve {
+		scan = dashboard.NewScan(opts.Target, opts.Module)
+		var err error
+		server, err = dashboard.Start(scan, cfg.servePort)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return 2
+		}
+		defer server.Close()
+		fmt.Fprintln(os.Stderr, "[dashboard]", server.URL)
+	}
+	if scan != nil {
+		opts.Observer = scan
+	}
 	code, err := engine.Run(ctx, opts)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 	}
 	if wizardMode { // NUEVO: cierre amigable para doble clic.
-		fmt.Fprintf(os.Stderr, "\nReportes en: %s\n", opts.Output)
-		pause()
+		if err == nil {
+			fmt.Fprintf(os.Stderr, "\nReportes en: %s\n", opts.Output)
+		}
+		if server == nil {
+			pause()
+		}
 	}
-	os.Exit(code)
+	if server != nil {
+		scan.Finish(err, ctx.Err() != nil)
+		if ctx.Err() == nil {
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "[dashboard] estado del error disponible hasta Ctrl+C")
+			} else {
+				fmt.Fprintln(os.Stderr, "[dashboard] resultados disponibles hasta Ctrl+C")
+			}
+			select {
+			case <-ctx.Done():
+			case err := <-server.Done():
+				if err != nil {
+					fmt.Fprintln(os.Stderr, "error del dashboard:", err)
+					return 2
+				}
+			}
+		}
+	}
+	return code
+}
+
+func startWizardDashboard(scan *dashboard.Scan) (*dashboard.Server, error) {
+	for _, port := range []int{dashboard.DefaultPort, dashboard.DefaultPort + 1} {
+		if server, err := dashboard.Start(scan, port); err == nil {
+			return server, nil
+		}
+	}
+	return dashboard.Start(scan, 0)
 }

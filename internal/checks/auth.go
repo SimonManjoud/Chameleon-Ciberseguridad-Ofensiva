@@ -33,11 +33,11 @@ func (c AuthCheck) Run(ctx context.Context, api core.TargetClient, ep core.Endpo
 	if ids == nil || ids.UserA == nil || ids.UserA.Token == "" {
 		return nil, nil
 	}
-	anon, err := doRequest(ctx, api, ep.Method, ep.Path, "", c.Red)
+	anon, err := doRequest(ctx, api, ep.Method, ep.Path, core.RoleAnon, "", c.Red)
 	if err != nil {
 		return nil, err
 	}
-	legit, err := doRequest(ctx, api, ep.Method, ep.Path, ids.UserA.Token, c.Red)
+	legit, err := doRequest(ctx, api, ep.Method, ep.Path, core.RoleUserA, ids.UserA.Token, c.Red)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func (c AuthCheck) Run(ctx context.Context, api core.TargetClient, ep core.Endpo
 			return nil, err
 		}
 	}
-	forged, err := doRequest(ctx, api, ep.Method, ep.Path, forgedToken, c.Red)
+	forged, err := doRequest(ctx, api, ep.Method, ep.Path, core.RoleForged, forgedToken, c.Red)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +90,7 @@ func (c AuthCheck) Run(ctx context.Context, api core.TargetClient, ep core.Endpo
 		if err != nil {
 			continue
 		}
-		out, err := doRequest(ctx, api, ep.Method, ep.Path, tok, c.Red)
+		out, err := doRequest(ctx, api, ep.Method, ep.Path, core.RoleForged, tok, c.Red)
 		if err != nil {
 			return nil, err
 		}
@@ -147,7 +147,7 @@ func (c AuthCheck) loginRate(ctx context.Context, api core.TargetClient, ep core
 	payload := map[string]string{"username": "chamaleon-probe", "password": "probe-wrong-password"}
 	var first, last *outcome
 	for i := 0; i < attempts; i++ {
-		out, err := doRequestJSON(ctx, api, http.MethodPost, ep.Path, "", payload, c.Red)
+		out, err := doRequestJSON(ctx, api, http.MethodPost, ep.Path, core.RoleAnon, "", payload, c.Red)
 		if err != nil {
 			return nil, err
 		}

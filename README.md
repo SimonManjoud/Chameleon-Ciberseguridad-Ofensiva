@@ -75,6 +75,30 @@ Otros flags útiles: `--fail-on` (`low|medium|high|critical|none`), `--baseline`
 (compara con un `findings.json` anterior), `--resume` (retoma desde checkpoint),
 `--dry-run` (muestra el plan sin red) y `--max-requests`/`--max-duration`.
 
+## Dashboard en vivo
+
+En Windows, abre `.\bin\chameleon.exe` desde PowerShell para ejecutar el asistente
+con el dashboard. La página se abre mientras completas la configuración y muestra
+el escaneo cuando respondes `s` a «¿Ejecutar la auditoría ahora?». Si el navegador
+queda en segundo plano, usa la dirección que imprime `[dashboard]`. El asistente
+intenta abrir `8080`, luego `8081` y finalmente un puerto local libre.
+
+Con la API de laboratorio escuchando en `127.0.0.1:5000`, ejecuta este comando
+desde la raíz del repositorio para iniciar la auditoría y generar el reporte HTML.
+
+```powershell
+go run ./cmd/audit --target http://127.0.0.1:5000 --module misconfig --serve --serve-port 8081 --rate 1 --format html --output ./reports-live
+```
+
+Confirma la autorización con `s` y abre [localhost:8081](http://localhost:8081).
+El panel muestra el progreso, la matriz de respuestas por identidad, los hallazgos
+y las métricas en vivo. El archivo `reports-live/report.html` queda disponible
+al terminar la auditoría. El panel permanece abierto hasta **Ctrl+C**.
+
+El puerto predeterminado de `--serve` es `8080`. Puedes cambiarlo con `--serve-port`.
+El dashboard escucha solo en la interfaz local y usa SSE. Usa `--dry-run` por
+separado para consultar el plan sin abrir el servidor.
+
 ## Verificación rápida
 
 Tras una ejecución completa se genera el directorio de salida (`./reportes` por

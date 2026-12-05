@@ -25,11 +25,11 @@ type outcome struct {
 	Evidence  core.Evidence
 }
 
-func doRequest(ctx context.Context, api core.TargetClient, method, path, token string, red core.Redactor) (*outcome, error) {
-	return doRequestJSON(ctx, api, method, path, token, nil, red)
+func doRequest(ctx context.Context, api core.TargetClient, method, path string, role core.Role, token string, red core.Redactor) (*outcome, error) {
+	return doRequestJSON(ctx, api, method, path, role, token, nil, red)
 }
 
-func doRequestJSON(ctx context.Context, api core.TargetClient, method, path, token string, payload any, red core.Redactor) (*outcome, error) {
+func doRequestJSON(ctx context.Context, api core.TargetClient, method, path string, role core.Role, token string, payload any, red core.Redactor) (*outcome, error) {
 	if red == nil {
 		red = evidence.DefaultRedactor()
 	}
@@ -54,7 +54,7 @@ func doRequestJSON(ctx context.Context, api core.TargetClient, method, path, tok
 	if pb != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := api.Do(ctx, req)
+	resp, err := api.Do(core.WithRequestRole(ctx, role), req)
 	if err != nil {
 		return nil, err
 	}
