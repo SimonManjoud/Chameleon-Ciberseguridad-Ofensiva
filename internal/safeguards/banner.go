@@ -9,7 +9,7 @@ import (
 )
 
 const bannerTpl = `============================================================
- Chamaleon — Auditoría Ofensiva de APIs (OWASP API Top 10)
+ Chameleon — Auditoría Ofensiva de APIs (OWASP API Top 10)
 ============================================================
 ADVERTENCIA LEGAL Y ÉTICA
 Esta herramienta realiza pruebas de auditoría ofensiva ÚNICAMENTE

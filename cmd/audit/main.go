@@ -137,6 +137,9 @@ func main() {
 		// Camino original por flags: idéntico al actual.
 		nonInteractive := cfg.nonInteractive || !isTTY(os.Stdin)
 		authorized := cfg.iHaveAuthorization || os.Getenv("CHAMALEON_AUTHORIZED") == "1"
+		if isTTY(os.Stderr) { // solo en terminal: los logs de CI quedan limpios
+			wizard.PrintLogo(os.Stderr)
+		}
 		acceptance, ok := safeguards.ConfirmBanner(os.Stderr, os.Stdin, cfg.target, nonInteractive, authorized)
 		if !ok {
 			fmt.Fprintln(os.Stderr, "autorización rechazada; ejecución abortada")

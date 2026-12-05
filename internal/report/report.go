@@ -207,7 +207,7 @@ const htmlTpl = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Reporte de Auditoría Ofensiva — Chamaleon</title>
+<title>Reporte de Auditoría Ofensiva — Chameleon</title>
 <style>
 :root{
   --bg:#f5f6f8; --surface:#fff; --ink:#111827; --muted:#6b7280; --line:#e5e7eb;
@@ -319,7 +319,7 @@ footer{max-width:1180px;margin:0 auto;padding:6px 24px 34px;color:#94a3b8;font-s
 <header class="hero">
 <div class="hero-inner">
 <div>
-<div class="brand">Chamaleon</div>
+<div class="brand">Chameleon</div>
 <h1>Reporte de Auditoría Ofensiva</h1>
 <p class="target">{{.Meta.Target}}</p>
 </div>
