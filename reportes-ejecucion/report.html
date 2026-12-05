@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Reporte de Auditoría Ofensiva — Chamaleon</title>
+<style>
+body { font-family: Arial, sans-serif; margin: 24px; }
+table { border-collapse: collapse; width: 100%; margin-bottom: 24px; }
+th, td { border: 1px solid #ccc; padding: 8px; vertical-align: top; }
+th { background: #f4f4f4; }
+pre { white-space: pre-wrap; word-break: break-word; background: #fafafa; padding: 8px; }
+.critical { color: #8b0000; font-weight: bold; }
+.high { color: #b22222; font-weight: bold; }
+.medium { color: #b8860b; }
+.low { color: #2f4f4f; }
+.badge { font-size: 0.8em; padding: 2px 6px; border-radius: 4px; background: #eee; }
+</style>
+</head>
+<body>
+<h1>Reporte de Auditoría Ofensiva</h1>
+<p><strong>Herramienta:</strong> Chamaleon v0.0.0-20261125211945-9958bf6d800d · <strong>Ruleset:</strong> 2026.11.1</p>
+<p><strong>Objetivo:</strong> http://127.0.0.1:5000 · <strong>Intrusivo:</strong> true · <strong>Semilla:</strong> 1</p>
+<p><strong>Inicio:</strong> 2026-11-30 21:36:48 · <strong>Fin:</strong> 2026-11-30 21:36:49</p>
+<p><strong>Aceptación ética:</strong> 2026-11-30 21:36:48</p>
+
+<p><strong>Métricas:</strong> jobs=39 · p50/p95/p99 cola (ms)=36.553/782.956/782.957 · p50/p95/p99 check (ms)=0/701.966/832.223 · requests=27</p>
+
+<h2>Hallazgos</h2>
+
+<table>
+<tr><th>ID</th><th>Check</th><th>Variante</th><th>OWASP</th><th>MITRE</th><th>Severidad</th><th>Confianza</th><th>Resumen</th><th>Remediación</th></tr>
+
+<tr>
+<td>f7e3caad8862c8f2</td>
+<td>misconfig</td>
+<td>headers</td>
+<td>API8:2023</td>
+<td>T1595.002 </td>
+<td class="low">low</td>
+<td>high</td>
+<td>Falta cabecera de seguridad X-Content-Type-Options</td>
+<td><pre>Añadir cabeceras de seguridad: X-Content-Type-Options: nosniff, Content-Security-Policy, Strict-Transport-Security. Revisar hardening del framework.</pre></td>
+</tr>
+
+<tr>
+<td>bf4d6d67b5713ce1</td>
+<td>auth <span class="badge">intrusivo</span></td>
+<td>weak-secret</td>
+<td>API2:2023</td>
+<td>T1606 T1078 </td>
+<td class="high">high</td>
+<td>high</td>
+<td>Broken Authentication confirmada: /me aceptó un JWT re-firmado con una clave HS256 débil de diccionario, suplantando a name1; anónimo rechazado</td>
+<td><pre>Usar una clave de firma HMAC aleatoria de &gt;=256 bits, no hardcodeada ni derivable de diccionario. Gestionarla en un gestor de secretos, rotarla periódicamente y rechazar tokens firmados con claves débiles conocidas.</pre></td>
+</tr>
+
+<tr>
+<td>873fc7148a1a50b6</td>
+<td>misconfig</td>
+<td>debug-json</td>
+<td>API8:2023</td>
+<td>T1595.003 T1213 </td>
+<td class="critical">critical</td>
+<td>high</td>
+<td>Endpoint de depuración /users/v1/_debug expone datos sensibles sin autenticación</td>
+<td><pre>Eliminar endpoints de depuración en producción; nunca devolver contraseñas/secretos en respuestas JSON. Desactivar detalles de error internos.</pre></td>
+</tr>
+
+<tr>
+<td>517a3e668360365b</td>
+<td>bola <span class="badge">intrusivo</span></td>
+<td></td>
+<td>API1:2023</td>
+<td>T1087 T1213 </td>
+<td class="high">high</td>
+<td>high</td>
+<td>BOLA confirmada: el token de name1 accedió al recurso bookTitle99 perteneciente a name2 (cuerpo idéntico al del dueño)</td>
+<td><pre>Validar autorización por objeto en el backend: if resource.owner_id != current_user.id: return 403. Usar identificadores no predecibles y auditar acceso a objetos.</pre></td>
+</tr>
+
+<tr>
+<td>aa3bb1f48fd2ee73</td>
+<td>bola <span class="badge">intrusivo</span></td>
+<td></td>
+<td>API1:2023</td>
+<td>T1087 T1213 </td>
+<td class="high">high</td>
+<td>high</td>
+<td>BOLA confirmada: el token de name1 accedió al recurso bookTitle1 perteneciente a name2 (cuerpo idéntico al del dueño)</td>
+<td><pre>Validar autorización por objeto en el backend: if resource.owner_id != current_user.id: return 403. Usar identificadores no predecibles y auditar acceso a objetos.</pre></td>
+</tr>
+
+</table>
+
+<h3>Evidencia de f7e3caad8862c8f2</h3>
+
+<p><span class="badge">attack · anonymous</span> · hash 609b2d0577029d5a06f95949b79e3bbdc75ab8ff7b2bbb88a318f34441a9ca53</p>
+<pre>GET /
+</pre>
+<pre>HTTP 200
+Content-Length: 271
+Content-Type: application/json
+Date: Tue, 01 Dec 2026 01:36:48 GMT
+Server: Werkzeug/2.2.3 Python/3.11.15
+
+{ &#34;message&#34;: &#34;VAmPI the Vulnerable API&#34;, &#34;help&#34;: &#34;VAmPI is a vulnerable on purpose API. It was created in order to evaluate the efficiency of third party tools in identifying vulnerabilities in APIs but it can also be used in learning/teaching purposes.&#34;, &#34;vulnerable&#34;:1}</pre>
+<hr>
+
+<details><summary>Regla de detección (sigma)</summary><pre>title: Cabeceras de seguridad ausentes (verificación de configuración)
+status: experimental
+description: Requiere inspección de respuestas o log con campos de cabecera; el webserver estándar no registra cabeceras de respuesta.
+logsource:
+  category: application
+  product: api-gateway
+detection:
+  selection:
+    response_header_x_content_type_options: &#39;&#39;
+  condition: selection
+level: low</pre></details>
+
+<h3>Evidencia de bf4d6d67b5713ce1</h3>
+
+<p><span class="badge">baseline · anonymous</span> · hash 7b40c796674ea828be23cd0eb561afb7089865ee63729e7cf8070c3e68d5e206</p>
+<pre>GET /me
+</pre>
+<pre>HTTP 401
+Content-Length: 119
+Content-Type: application/problem&#43;json
+Date: Tue, 01 Dec 2026 01:36:48 GMT
+Server: Werkzeug/2.2.3 Python/3.11.15
+
+{
+  &#34;detail&#34;: &#34;No authorization token provided&#34;,
+  &#34;status&#34;: 401,
+  &#34;title&#34;: &#34;Unauthorized&#34;,
+  &#34;type&#34;: &#34;about:blank&#34;
+}
+</pre>
+<hr>
+
+<p><span class="badge">baseline · userA</span> · hash 53729dee31c8fbea87351a4b57d7ed9927504b58796bbd5d73967f37545437a0</p>
+<pre>GET /me
+Authorization: Bearer [REDACTED]
+</pre>
+<pre>HTTP 200
+Content-Length: 95
+Content-Type: application/json
+Date: Tue, 01 Dec 2026 01:36:48 GMT
+Server: Werkzeug/2.2.3 Python/3.11.15
+
+{&#34;data&#34;: {&#34;admin&#34;: false, &#34;email&#34;: &#34;mail1@mail.com&#34;, &#34;username&#34;: &#34;name1&#34;}, &#34;status&#34;: &#34;success&#34;}</pre>
+<hr>
+
+<p><span class="badge">attack · forged</span> · hash 53729dee31c8fbea87351a4b57d7ed9927504b58796bbd5d73967f37545437a0</p>
+<pre>GET /me
+Authorization: Bearer [REDACTED]
+</pre>
+<pre>HTTP 200
+Content-Length: 95
+Content-Type: application/json
+Date: Tue, 01 Dec 2026 01:36:48 GMT
+Server: Werkzeug/2.2.3 Python/3.11.15
+
+{&#34;data&#34;: {&#34;admin&#34;: false, &#34;email&#34;: &#34;mail1@mail.com&#34;, &#34;username&#34;: &#34;name1&#34;}, &#34;status&#34;: &#34;success&#34;}</pre>
+<hr>
+
+<details><summary>Regla de detección (sigma)</summary><pre>title: JWT HS256 firmado con clave débil conocida
+status: experimental
+description: El webserver no ve la clave; validar en gateway/app si la firma HS256 verifica contra una lista de claves débiles. Pseudocódigo - for k in weak_keys: if hmac_verify(token, k): alert.
+logsource:
+  category: application
+  product: api-gateway
+detection:
+  selection:
+    jwt_header_alg: &#39;HS256&#39;
+    jwt_weak_key_match: true
+  condition: selection
+level: high</pre></details>
+
+<h3>Evidencia de 873fc7148a1a50b6</h3>
+
+<p><span class="badge">attack · anonymous</span> · hash dd3f36bfb55e44583d836ed517f823a891644fe5c674ae7ac0d0b62343dddacc</p>
+<pre>GET /users/v1/_debug
+</pre>
+<pre>HTTP 200
+Content-Length: 511
+Content-Type: application/json
+Date: Tue, 01 Dec 2026 01:36:49 GMT
+Server: Werkzeug/2.2.3 Python/3.11.15
+
+{
+  &#34;users&#34;: [
+    {
+      &#34;admin&#34;: false,
+      &#34;email&#34;: &#34;mail1@mail.com&#34;,
+      &#34;password&#34;:&#34;[REDACTED]&#34;,
+      &#34;username&#34;: &#34;name1&#34;
+    },
+    {
+      &#34;admin&#34;: false,
+      &#34;email&#34;: &#34;mail2@mail.com&#34;,
+      &#34;password&#34;:&#34;[REDACTED]&#34;,
+      &#34;username&#34;: &#34;name2&#34;
+    },
+    {
+      &#34;admin&#34;: true,
+      &#34;email&#34;: &#34;admin@mail.com&#34;,
+      &#34;password&#34;:&#34;[REDACTED]&#34;,
+      &#34;username&#34;: &#34;admin&#34;
+    },
+    {
+      &#34;admin&#34;: false,
+      &#34;email&#34;: &#34;diag@test.com&#34;,
+      &#34;password&#34;:&#34;[REDACTED]&#34;,
+      &#34;username&#34;: &#34;diag_123&#34;
+    }
+  ]
+}
+</pre>
+<hr>
+
+<details><summary>Regla de detección (sigma)</summary><pre>title: Endpoint de depuración expuesto con datos sensibles
+status: experimental
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-method: GET
+    cs-uri-stem: &#39;/users/v1/_debug&#39;
+    sc-status: 200
+  condition: selection
+level: high</pre></details>
+
+<h3>Evidencia de 517a3e668360365b</h3>
+
+<p><span class="badge">attack · userA</span> · hash 7fbdc6c75cbf5d567960e38a46fea68b5616f0296609ec6450be160d925c82c7</p>
+<pre>GET /books/v1/bookTitle99
+Authorization: Bearer [REDACTED]
+</pre>
+<pre>HTTP 200
+Content-Length: 83
+Content-Type: application/json
+Date: Tue, 01 Dec 2026 01:36:48 GMT
+Server: Werkzeug/2.2.3 Python/3.11.15
+
+{&#34;book_title&#34;: &#34;bookTitle99&#34;, &#34;owner&#34;: &#34;name2&#34;, &#34;secret&#34;:&#34;[REDACTED]&#34;}</pre>
+<hr>
+
+<p><span class="badge">baseline · userB</span> · hash 7fbdc6c75cbf5d567960e38a46fea68b5616f0296609ec6450be160d925c82c7</p>
+<pre>GET /books/v1/bookTitle99
+Authorization: Bearer [REDACTED]
+</pre>
+<pre>HTTP 200
+Content-Length: 83
+Content-Type: application/json
+Date: Tue, 01 Dec 2026 01:36:48 GMT
+Server: Werkzeug/2.2.3 Python/3.11.15
+
+{&#34;book_title&#34;: &#34;bookTitle99&#34;, &#34;owner&#34;: &#34;name2&#34;, &#34;secret&#34;:&#34;[REDACTED]&#34;}</pre>
+<hr>
+
+<p><span class="badge">control · anonymous</span> · hash 7b40c796674ea828be23cd0eb561afb7089865ee63729e7cf8070c3e68d5e206</p>
+<pre>GET /books/v1/bookTitle99
+</pre>
+<pre>HTTP 401
+Content-Length: 119
+Content-Type: application/problem&#43;json
+Date: Tue, 01 Dec 2026 01:36:48 GMT
+Server: Werkzeug/2.2.3 Python/3.11.15
+
+{
+  &#34;detail&#34;: &#34;No authorization token provided&#34;,
+  &#34;status&#34;: 401,
+  &#34;title&#34;: &#34;Unauthorized&#34;,
+  &#34;type&#34;: &#34;about:blank&#34;
+}
+</pre>
+<hr>
+
+<details><summary>Regla de detección (sigma)</summary><pre>title: Posible BOLA - enumeración de objetos por un mismo cliente
+status: experimental
+description: Aproximación en webserver; la confirmación real correlaciona identidad vs dueño en el log de aplicación.
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-method: GET
+    cs-uri-stem|startswith: &#39;/books/v1/&#39;
+    sc-status: 200
+  timeframe: 5m
+  condition: selection | count(cs-uri-stem) by c-ip &gt; 10
+falsepositives:
+  - Clientes legítimos que recorren muchos recursos propios
+level: medium</pre></details>
+
+<h3>Evidencia de aa3bb1f48fd2ee73</h3>
+
+<p><span class="badge">attack · userA</span> · hash c121e285445b951dfe15989cb1aaf54cb6c5d2a9265b9866bf0791e205ff101a</p>
+<pre>GET /books/v1/bookTitle1
+Authorization: Bearer [REDACTED]
+</pre>
+<pre>HTTP 200
+Content-Length: 81
+Content-Type: application/json
+Date: Tue, 01 Dec 2026 01:36:49 GMT
+Server: Werkzeug/2.2.3 Python/3.11.15
+
+{&#34;book_title&#34;: &#34;bookTitle1&#34;, &#34;owner&#34;: &#34;admin&#34;, &#34;secret&#34;:&#34;[REDACTED]&#34;}</pre>
+<hr>
+
+<p><span class="badge">baseline · userB</span> · hash c121e285445b951dfe15989cb1aaf54cb6c5d2a9265b9866bf0791e205ff101a</p>
+<pre>GET /books/v1/bookTitle1
+Authorization: Bearer [REDACTED]
+</pre>
+<pre>HTTP 200
+Content-Length: 81
+Content-Type: application/json
+Date: Tue, 01 Dec 2026 01:36:49 GMT
+Server: Werkzeug/2.2.3 Python/3.11.15
+
+{&#34;book_title&#34;: &#34;bookTitle1&#34;, &#34;owner&#34;: &#34;admin&#34;, &#34;secret&#34;:&#34;[REDACTED]&#34;}</pre>
+<hr>
+
+<p><span class="badge">control · anonymous</span> · hash 7b40c796674ea828be23cd0eb561afb7089865ee63729e7cf8070c3e68d5e206</p>
+<pre>GET /books/v1/bookTitle1
+</pre>
+<pre>HTTP 401
+Content-Length: 119
+Content-Type: application/problem&#43;json
+Date: Tue, 01 Dec 2026 01:36:49 GMT
+Server: Werkzeug/2.2.3 Python/3.11.15
+
+{
+  &#34;detail&#34;: &#34;No authorization token provided&#34;,
+  &#34;status&#34;: 401,
+  &#34;title&#34;: &#34;Unauthorized&#34;,
+  &#34;type&#34;: &#34;about:blank&#34;
+}
+</pre>
+<hr>
+
+<details><summary>Regla de detección (sigma)</summary><pre>title: Posible BOLA - enumeración de objetos por un mismo cliente
+status: experimental
+description: Aproximación en webserver; la confirmación real correlaciona identidad vs dueño en el log de aplicación.
+logsource:
+  category: webserver
+detection:
+  selection:
+    cs-method: GET
+    cs-uri-stem|startswith: &#39;/books/v1/&#39;
+    sc-status: 200
+  timeframe: 5m
+  condition: selection | count(cs-uri-stem) by c-ip &gt; 10
+falsepositives:
+  - Clientes legítimos que recorren muchos recursos propios
+level: medium</pre></details>
+
+
+</body>
+</html>

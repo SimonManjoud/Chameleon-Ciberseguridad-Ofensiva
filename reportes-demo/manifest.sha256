@@ -1,0 +1,8 @@
+{
+  "checkpoint.json": "7c1f7ac02054581ab9981230cd4906a85865af30b4605cf15523b32b19a64161",
+  "findings.json": "9e4aeed8ca95ede7e1a47966b62cdd462df9fda8a18569a22236a0f84aa1fee8",
+  "findings.ndjson": "08dbdc2a62932053520ce59cc8bfa687bd116a1c45efd522ec5a20189be143af",
+  "report.html": "f614b9f33ebb9286f4a28ddf004a3fec048e06968a3a3ffe550ff40ef0ca3e86",
+  "report.junit.xml": "b75a9ee952bf0132b515225f16b728df243c06b006084cb76c0d21df2b45fc00",
+  "report.sarif": "49a682baca3ebcaa7ce96d25988f9bfcfbbbc27fa2027ea56930e3d571dbe0c7"
+}
