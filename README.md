@@ -83,6 +83,11 @@ el escaneo cuando respondes `s` a «¿Ejecutar la auditoría ahora?». Si el nav
 queda en segundo plano, usa la dirección que imprime `[dashboard]`. El asistente
 intenta abrir `8080`, luego `8081` y finalmente un puerto local libre.
 
+Para recompilar el ejecutable de Windows con el icono del camaleón, ejecuta
+`go build -trimpath -o .\bin\chameleon.exe ./cmd/audit`. Si cambias el PNG del
+icono en `cmd/audit/winres`, regenera los recursos con `go generate ./cmd/audit`
+antes de compilar.
+
 Con la API de laboratorio escuchando en `127.0.0.1:5000`, ejecuta este comando
 desde la raíz del repositorio para iniciar la auditoría y generar el reporte HTML.
 
