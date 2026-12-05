@@ -28,16 +28,23 @@ Ctrl+C cancela en cualquier momento antes de ejecutar.
 `
 
 type wizard struct {
-	in    *bufio.Reader // única fuente de lectura de stdin (evita doble buffer)
-	raw   io.Reader     // para detectar si es *os.File (entrada oculta real)
-	out   io.Writer
-	probe func(context.Context, string) error // inyectable en tests
+	in       *bufio.Reader // única fuente de lectura de stdin (evita doble buffer)
+	raw      io.Reader     // para detectar si es *os.File (entrada oculta real)
+	out      io.Writer
+	probe    func(context.Context, string) error // inyectable en tests
+	progress func(Progress)
 }
 
-// Run ejecuta el asistente. Devuelve Options listo para engine.Run y true
-// si el usuario confirmó todo; false = cancelado (sin red ni archivos).
-func Run(in io.Reader, out io.Writer) (engine.Options, bool) {
-	w := &wizard{in: bufio.NewReader(in), raw: in, out: out, probe: defaultProbe}
+// Progress describes the public status of the terminal prompts.
+type Progress struct {
+	Target               string
+	Module               string
+	AwaitingConfirmation bool
+}
+
+// Run devuelve las opciones de la auditoría tras la confirmación final.
+func Run(in io.Reader, out io.Writer, progress func(Progress)) (engine.Options, bool) {
+	w := &wizard{in: bufio.NewReader(in), raw: in, out: out, probe: defaultProbe, progress: progress}
 	return w.run()
 }
 
@@ -56,6 +63,9 @@ func (w *wizard) run() (engine.Options, bool) {
 		return engine.Options{}, false
 	}
 	opts.Target = target
+	if w.progress != nil {
+		w.progress(Progress{Target: target})
+	}
 
 	// Paso 2: banner ético (mismo texto que el modo flags).
 	ts, ok := w.askBanner(target)
@@ -76,7 +86,10 @@ func (w *wizard) run() (engine.Options, bool) {
 	}
 
 	// Paso 4: spec OpenAPI opcional.
-	opts.Spec = w.ask("Ruta o URL de OpenAPI (Enter para perfil de laboratorio)", "")
+	opts.Spec, ok = w.askSpec()
+	if !ok {
+		return engine.Options{}, false
+	}
 
 	// Paso 5: módulos + modo intrusivo.
 	opts.Module = w.askModule()
@@ -106,6 +119,9 @@ func (w *wizard) run() (engine.Options, bool) {
 			}
 		}
 	}
+	if w.progress != nil {
+		w.progress(Progress{Target: target, Module: opts.Module})
+	}
 
 	// Paso 7: salida.
 	opts.Output = w.ask("Directorio de reportes", opts.Output)
@@ -113,6 +129,9 @@ func (w *wizard) run() (engine.Options, bool) {
 
 	// Paso 8: resumen + confirmación final.
 	w.summary(opts)
+	if w.progress != nil {
+		w.progress(Progress{Target: target, Module: opts.Module, AwaitingConfirmation: true})
+	}
 	if !w.yesNo("¿Ejecutar la auditoría ahora?", true) {
 		return engine.Options{}, false
 	}
@@ -154,6 +173,40 @@ func (w *wizard) askBanner(target string) (time.Time, bool) {
 	ts := time.Now()
 	fmt.Fprintf(w.out, "Aceptación registrada: %s\n", ts.Format(time.RFC3339))
 	return ts, true
+}
+
+func (w *wizard) askSpec() (string, bool) {
+	for {
+		fmt.Fprint(w.out, "Ruta o URL de OpenAPI (Enter para perfil de laboratorio): ")
+		source, err := readPlain(w.in)
+		if err != nil {
+			return "", false
+		}
+		if source == "" {
+			return "", true
+		}
+		if err := validateSpecSource(source); err != nil {
+			fmt.Fprintf(w.out, "[error] %v. Pulsa Enter para usar el perfil de laboratorio.\n", err)
+			continue
+		}
+		return source, true
+	}
+}
+
+func validateSpecSource(source string) error {
+	if strings.Contains(source, "://") {
+		address, err := url.Parse(source)
+		if err != nil || address.Hostname() == "" ||
+			(!strings.HasPrefix(source, "http://") && !strings.HasPrefix(source, "https://")) {
+			return fmt.Errorf("escribe la URL completa del documento OpenAPI con http:// o https://")
+		}
+		return nil
+	}
+	info, err := os.Stat(source)
+	if err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("indica un archivo local accesible o la URL completa del documento OpenAPI con http:// o https://")
+	}
+	return nil
 }
 
 func (w *wizard) askModule() string {

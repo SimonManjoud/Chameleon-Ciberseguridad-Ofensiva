@@ -40,3 +40,19 @@ func TestParseFlagsWizardRejectsNonInteractive(t *testing.T) {
 		t.Fatal("wizard + non-interactive debe fallar")
 	}
 }
+
+func TestParseFlagsSupportsDashboardAndHTML(t *testing.T) {
+	cfg, err := parseFlags([]string{"--target", "http://127.0.0.1:5000", "--serve", "--serve-port", "8081", "--format", "html"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.serve || cfg.servePort != 8081 || cfg.format != "html" {
+		t.Fatalf("configuración inesperada: %+v", cfg)
+	}
+}
+
+func TestParseFlagsRejectsDashboardWithDryRun(t *testing.T) {
+	if _, err := parseFlags([]string{"--target", "http://127.0.0.1:5000", "--serve", "--dry-run"}); err == nil {
+		t.Fatal("--dry-run no debe abrir el servidor")
+	}
+}

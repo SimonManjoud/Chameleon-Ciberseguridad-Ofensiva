@@ -34,6 +34,9 @@ func TestWriteHTMLNoPanic(t *testing.T) {
 	if !strings.Contains(string(b), `class="pill high"`) {
 		t.Fatal("la severidad debe renderizarse como clase CSS")
 	}
+	if n := strings.Count(string(b), `src="data:image/webp;base64,`); n != 2 {
+		t.Fatalf("el reporte debe incluir el logo y la foto para uso sin conexión; encontrados: %d", n)
+	}
 }
 
 // La barra de resumen debe incluir contadores por severidad y el total.

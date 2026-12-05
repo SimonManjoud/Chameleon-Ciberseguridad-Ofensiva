@@ -48,6 +48,7 @@ type Options struct {
 	AllowCIDRs  []string
 	Workers     int
 	AllowHosts  []string
+	Observer    Observer
 }
 
 type job struct {
@@ -63,11 +64,12 @@ type jobResult struct {
 	err       error
 	queueWait time.Duration
 	runTime   time.Duration
+	started   bool
 }
 
 // executeJobs: worker pool ACOTADO con colas acotadas y backpressure (R1).
 // Goroutines vivas = workers + productor + cerrador. Nunca una por endpoint.
-func executeJobs(ctx context.Context, jobs []job, workers int, api core.TargetClient, ids *core.IdentityStore) <-chan jobResult {
+func executeJobs(ctx context.Context, jobs []job, workers int, api core.TargetClient, ids *core.IdentityStore, observer Observer) <-chan jobResult {
 	if workers <= 0 {
 		workers = 4
 	}
@@ -83,9 +85,13 @@ func executeJobs(ctx context.Context, jobs []job, workers int, api core.TargetCl
 					results <- jobResult{job: j, err: ctx.Err()}
 					continue
 				}
+				checkClient := api
+				if observer != nil {
+					checkClient = observedClient{TargetClient: api, endpoint: j.ep, observer: observer}
+				}
 				start := time.Now()
-				fs, err := j.ch.Run(ctx, api, j.ep, ids)
-				results <- jobResult{job: j, findings: fs, err: err, queueWait: start.Sub(j.enqueued), runTime: time.Since(start)}
+				fs, err := j.ch.Run(ctx, checkClient, j.ep, ids)
+				results <- jobResult{job: j, findings: fs, err: err, queueWait: start.Sub(j.enqueued), runTime: time.Since(start), started: true}
 			}
 		}()
 	}
@@ -323,13 +329,23 @@ func Run(ctx context.Context, opts Options) (int, error) {
 	if opts.MaxRequests > 0 {
 		tcfg.MaxRequests = opts.MaxRequests
 	}
+	observer := opts.Observer
+	if observer != nil {
+		tcfg.ObserveAttempt = observer.Attempt
+	}
 	client, err := transport.NewClient(ctx, opts.Target, scope, tcfg)
 	if err != nil {
 		return 2, fmt.Errorf("transporte: %w", err)
 	}
+	if observer != nil {
+		observer.TransportReady(client.BreakerState)
+	}
 	endpoints, err := discovery.Load(ctx, opts.Spec, client)
 	if err != nil {
 		return 2, fmt.Errorf("descubrimiento: %w", err)
+	}
+	if observer != nil {
+		observer.Endpoints(endpoints)
 	}
 	// Huella determinista de la superficie descubierta: distingue targets/spec
 	// aunque compartan URL, y valida que un resume use el mismo alcance.
@@ -393,21 +409,26 @@ func Run(ctx context.Context, opts Options) (int, error) {
 	// R10: scanID determinista (sin reloj) e incluye la superficie descubierta.
 	scanID := shortHash(fmt.Sprintf("%s|%d|%s|%s|%s", opts.Target, opts.Seed, opts.Module, remediation.RulesetVersion, epHash))
 	var jobs []job
+	resumed := 0
 	now := time.Now()
 	for _, ep := range endpoints {
 		for _, ch := range active {
 			key := ch.ID() + "|" + ep.Method + "|" + ep.Path
 			if completed[key] {
+				resumed++
 				continue
 			}
 			jobs = append(jobs, job{key: key, ep: ep, ch: ch, enqueued: now})
 		}
 	}
+	if observer != nil {
+		observer.Plan(len(jobs), resumed)
+	}
 	fmt.Fprintf(os.Stderr, "[scan] objetivo=%s checks=%d jobs=%d workers=%d intrusivo=%v\n",
 		opts.Target, len(active), len(jobs), opts.Workers, opts.Intrusive)
 	runCtx, runCancel := context.WithCancel(ctx)
 	defer runCancel()
-	results := executeJobs(runCtx, jobs, opts.Workers, client, ids)
+	results := executeJobs(runCtx, jobs, opts.Workers, client, ids, observer)
 
 	// chosen: conjunto canónico. Para variantes scan-wide (headers/cors) conserva
 	// el endpoint determinista (menor Method+Path), no el primero que termina.
@@ -417,11 +438,19 @@ func Run(ctx context.Context, opts Options) (int, error) {
 			for _, f := range prior {
 				chosen[f.DedupKey()] = f
 			}
+			if observer != nil {
+				for _, f := range chosen {
+					observer.Finding(f)
+				}
+			}
 		}
 	}
 	var queueSamples, runSamples []float64
 	budgetHit := false
 	for res := range results {
+		if observer != nil && res.started {
+			observer.Check(res.err != nil)
+		}
 		if res.err != nil {
 			if errors.Is(res.err, transport.ErrBudgetExceeded) {
 				if !budgetHit {
@@ -453,8 +482,14 @@ func Run(ctx context.Context, opts Options) (int, error) {
 			}
 			if prev, ok := chosen[key]; !ok || endpointLess(f.Endpoint, prev.Endpoint) {
 				chosen[key] = f
+				if observer != nil {
+					observer.Finding(f)
+				}
 			}
 		}
+	}
+	if observer != nil {
+		observer.Finalizing("")
 	}
 	_ = sink.Flush()
 	_ = sink.Close()
@@ -512,6 +547,13 @@ func Run(ctx context.Context, opts Options) (int, error) {
 	}
 	if partial {
 		fmt.Fprintf(os.Stderr, "[scan] ADVERTENCIA: escaneo PARCIAL (%s); no cubre toda la superficie\n", partialReason)
+		if observer != nil {
+			reason := "time-budget"
+			if budgetHit {
+				reason = "request-budget"
+			}
+			observer.Finalizing(reason)
+		}
 	}
 	allowedHosts := make([]string, 0, len(scope.AllowedHosts))
 	for h := range scope.AllowedHosts {

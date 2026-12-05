@@ -29,6 +29,7 @@ type Config struct {
 	IdleReadTimeout  time.Duration
 	MaxRequests      int64
 	Seed             int64
+	ObserveAttempt   func(time.Duration, bool) // latency to headers (or error); true if HTTP responded
 }
 
 func DefaultConfig(seed int64) Config {
@@ -112,6 +113,8 @@ func NewClient(ctx context.Context, target string, scope *safeguards.Scope, cfg 
 
 func (c *Client) BaseURL() string { return c.baseURL.String() }
 
+func (c *Client) BreakerState() string { return c.breaker.State() }
+
 func (c *Client) MaxBodyBytes() int64 {
 	if c.cfg.MaxResponseBytes > 0 {
 		return c.cfg.MaxResponseBytes
@@ -167,7 +170,13 @@ func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, err
 			return nil, errors.New("circuit breaker abierto")
 		}
 		atomic.AddInt64(&c.stats.Attempts, 1)
-		resp, err = c.hc.Do(req.WithContext(ctx))
+		if c.cfg.ObserveAttempt == nil {
+			resp, err = c.hc.Do(req.WithContext(ctx))
+		} else {
+			started := time.Now()
+			resp, err = c.hc.Do(req.WithContext(ctx))
+			c.cfg.ObserveAttempt(time.Since(started), err == nil)
+		}
 		if err == nil && resp.Body != nil {
 			resp.Body = newIdleBody(resp.Body, c.cfg.IdleReadTimeout)
 		}

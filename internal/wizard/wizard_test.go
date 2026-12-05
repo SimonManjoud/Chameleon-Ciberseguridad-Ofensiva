@@ -41,11 +41,35 @@ func TestWizardHappyPath(t *testing.T) {
 	}
 }
 
+func TestWizardPublishesPublicContextBeforeConfirmation(t *testing.T) {
+	w, _ := scripted(t, "", "s", "", "misconfig", "", "", "", "", "", "html", "n")
+	var stages []Progress
+	w.progress = func(p Progress) { stages = append(stages, p) }
+	if _, ok := w.run(); ok {
+		t.Fatal("rechazar la confirmación final debe cancelar la auditoría")
+	}
+	if len(stages) != 3 || stages[0].Target != "http://127.0.0.1:5000" || stages[0].Module != "" ||
+		stages[1].Module != "misconfig" || stages[1].AwaitingConfirmation || !stages[2].AwaitingConfirmation {
+		t.Fatalf("estado del asistente: %+v", stages)
+	}
+}
+
 // WIZ-02: banner rechazado ⇒ abortado.
 func TestWizardBannerRejected(t *testing.T) {
 	w, _ := scripted(t, "", "n")
 	if _, ok := w.run(); ok {
 		t.Fatal("rechazar el banner debe abortar")
+	}
+}
+
+func TestWizardRetriesOpenAPIInput(t *testing.T) {
+	w, out := scripted(t, "", "s", "127.0.0.1:5000/some-route", "", "misconfig", "", "", "", "", "", "html", "s")
+	opts, ok := w.run()
+	if !ok || opts.Spec != "" || opts.Module != "misconfig" || opts.Format != "html" {
+		t.Fatalf("el perfil de laboratorio debe quedar seleccionado tras reintentar: %+v", opts)
+	}
+	if !strings.Contains(out.String(), "Pulsa Enter para usar el perfil de laboratorio") {
+		t.Fatal("el asistente debe explicar cómo corregir la entrada")
 	}
 }
 

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101711">
+  <title>Chameleon · Escaneo en vivo</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17m-17 5h17m-11-5v10m5-10v10"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4m0 1c5-4 8 3 14-1v12c-6 4-9-3-14 1"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m6 7 5 5-5 5m7 0h5"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h5l3.5-8 4 16 3-8H22"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13.5 2.5-9 11h6L9 21.5l10.5-12h-6l.5-7Z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4 3 7.4 7.5 9.5 4.5-2.1 7.5-5.5 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+  </svg>
+  <a class="skip" href="#resumen">Saltar al contenido</a>
+  <aside class="sidebar">
+    <a class="brand" href="#resumen" aria-label="Chameleon · Resumen">
+      <img class="brand-mark" src="/chameleon-logo.webp" width="43" height="43" alt="">
+      <span>Chameleon<small>AUDITORÍA DE API</small></span>
+    </a>
+    <nav aria-label="Secciones del dashboard">
+      <a class="nav-link" href="#resumen" aria-current="location"><svg class="icon"><use href="#i-grid"/></svg>Resumen</a>
+      <a class="nav-link" href="#matriz"><svg class="icon"><use href="#i-table"/></svg>Matriz de identidades</a>
+      <a class="nav-link" href="#hallazgos"><svg class="icon"><use href="#i-flag"/></svg>Hallazgos</a>
+    </nav>
+    <div class="local"><span class="icon-box"><svg class="icon"><use href="#i-terminal"/></svg></span><div><strong>Servidor local</strong><small id="local-address">localhost</small></div></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <span class="topbar-title">Panel de auditoría</span>
+      <span class="connection" id="connection" data-state="waiting" role="status"><i></i><span>Conectando</span></span>
+    </header>
+    <main id="resumen">
+      <section class="hero" aria-labelledby="dashboard-title">
+        <div class="hero-copy">
+          <span class="kicker"><svg class="icon"><use href="#i-pulse"/></svg> MONITOR DE ESCANEO</span>
+          <h1 id="dashboard-title">Auditoría <em>en vivo</em></h1>
+          <p>Sigue cada endpoint, compara las respuestas por identidad y revisa los hallazgos a medida que se registran.</p>
+          <div class="scan-context"><svg class="icon"><use href="#i-target"/></svg><span id="target">Esperando objetivo</span><span class="context-separator" aria-hidden="true"></span><span id="module">Módulo pendiente</span></div>
+        </div>
+      </section>
+
+      <section class="telemetry" aria-label="Progreso y métricas del escaneo">
+        <article class="panel progress-panel">
+          <div class="metric-heading"><span class="icon-box lime"><svg class="icon"><use href="#i-pulse"/></svg></span><h2>Progreso</h2><span class="phase" id="phase" data-phase="discovery" role="status">En espera</span></div>
+          <div class="progress-values"><div><strong id="endpoints-count">0</strong><span>Endpoints descubiertos</span></div><div><strong id="checks-count">0</strong><span>Checks ejecutados</span></div></div>
+          <progress id="progress" aria-label="Progreso del plan" max="1" value="0"></progress>
+          <p class="metric-note" id="plan-note">Esperando el plan de ejecución.</p>
+        </article>
+        <article class="panel metric-card cyan-card">
+          <div class="metric-heading"><span class="icon-box cyan"><svg class="icon"><use href="#i-clock"/></svg></span><h2>Latencia p95</h2></div>
+          <div class="metric-value"><strong id="latency">—</strong><span>ms</span></div>
+          <p class="metric-note" title="Percentil calculado sobre hasta 512 respuestas HTTP recientes, hasta recibir cabeceras.">Tiempo estimado que cubre el 95 % de las respuestas</p>
+        </article>
+        <article class="panel metric-card purple-card">
+          <div class="metric-heading"><span class="icon-box purple"><svg class="icon"><use href="#i-bolt"/></svg></span><h2>Peticiones/s</h2></div>
+          <div class="metric-value"><strong id="rate">—</strong><span>req/s</span></div>
+          <p class="metric-note">Intentos finalizados en los últimos 5 s</p>
+        </article>
+        <article class="panel metric-card amber-card">
+          <div class="metric-heading"><span class="icon-box amber"><svg class="icon"><use href="#i-shield"/></svg></span><h2>Circuit breaker</h2></div>
+          <div class="breaker-value" id="breaker" data-state="waiting"><i></i><strong>En espera</strong></div>
+          <p class="metric-note" id="breaker-note">Esperando al cliente HTTP.</p>
+        </article>
+      </section>
+
+      <div class="details-grid">
+        <section class="panel matrix" id="matriz" aria-labelledby="matrix-title">
+          <div class="section-heading">
+            <span class="icon-box cyan"><svg class="icon"><use href="#i-table"/></svg></span>
+            <div><h2 id="matrix-title">Matriz de identidades</h2><p>Último estado HTTP por endpoint e identidad.</p></div>
+          </div>
+          <div class="matrix-toolbar">
+            <label class="search"><svg class="icon"><use href="#i-search"/></svg><input id="endpoint-query" type="search" placeholder="Buscar método o ruta" aria-label="Buscar método o ruta"></label>
+            <span class="muted" id="matrix-total">0 endpoints</span>
+          </div>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Tabla de respuestas HTTP por identidad">
+            <table>
+              <thead><tr><th scope="col">Endpoint</th><th scope="col">Anónimo</th><th scope="col">Usuario A</th><th scope="col">Usuario B</th><th scope="col">Token forjado</th></tr></thead>
+              <tbody id="rows"><tr><td class="empty-row" colspan="5">Los endpoints aparecen al terminar el descubrimiento.</td></tr></tbody>
+            </table>
+          </div>
+          <div class="matrix-footer">
+            <div class="legend" aria-label="Leyenda HTTP"><span><i class="legend-ok"></i>2xx</span><span><i class="legend-redirect"></i>3xx</span><span><i class="legend-denied"></i>4xx</span><span><i class="legend-error"></i>5xx o sin respuesta</span><span>— Sin actividad</span></div>
+            <div class="pagination" id="pagination" hidden>
+              <button id="previous-page" type="button" aria-label="Página anterior"><svg class="icon"><use href="#i-chevron"/></svg></button><span id="page"></span><button id="next-page" type="button" aria-label="Página siguiente"><svg class="icon"><use href="#i-chevron"/></svg></button>
+            </div>
+          </div>
+        </section>
+        <section class="panel findings" id="hallazgos" aria-labelledby="findings-title">
+          <div class="section-heading"><span class="icon-box purple"><svg class="icon"><use href="#i-flag"/></svg></span><div><h2 id="findings-title">Hallazgos</h2><p>Resultados registrados durante la auditoría.</p></div><span class="finding-count" id="findings-count">0</span></div>
+          <div class="findings-toolbar"><span class="muted" id="findings-total">0 hallazgos</span><select id="severity" aria-label="Filtrar por severidad"><option value="all">Todas las severidades</option><option value="critical">Crítica</option><option value="high">Alta</option><option value="medium">Media</option><option value="low">Baja</option></select></div>
+          <div class="findings-feed" id="findings-feed"><p class="empty-findings">Los hallazgos aparecerán aquí cuando se registren.</p></div>
+        </section>
+      </div>
+      <footer class="footer"><svg class="icon"><use href="#i-shield"/></svg>Vista de solo lectura · La auditoría se controla desde la terminal</footer>
+    </main>
+  </div>
+</body>
+</html>

@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101711">
+<title>Reporte de auditoría · Chameleon</title>
+<style>
+{{template "report.css"}}
+</style>
+</head>
+<body>
+<a class="skip" href="#resumen">Saltar al contenido</a>
+<aside class="sidebar">
+  <a class="brand" href="#resumen" aria-label="Chameleon · Resumen">
+    <img src="{{.Logo}}" width="43" height="43" alt="">
+    <span>Chameleon<small>AUDITORÍA DE API</small></span>
+  </a>
+  <nav aria-label="Secciones del reporte">
+    <a class="nav-link" href="#resumen" aria-current="location"><span aria-hidden="true">◫</span>Resumen</a>
+    <a class="nav-link" href="#ejecucion"><span aria-hidden="true">◷</span>Ejecución</a>
+    <a class="nav-link" href="#hallazgos"><span aria-hidden="true">⚑</span>Hallazgos</a>
+    {{if .Findings}}<a class="nav-link" href="#detalle"><span aria-hidden="true">▤</span>Detalle y evidencia</a>{{end}}
+  </nav>
+</aside>
+<div class="workspace">
+<header class="topbar">
+  <span>Auditoría de API <i aria-hidden="true">/</i> <strong>Reporte</strong></span>
+  {{if .Meta.Partial}}<span class="status partial">Ejecución parcial</span>{{else}}<span class="status">Ejecución finalizada</span>{{end}}
+</header>
+
+<main class="wrap" id="resumen">
+<section class="hero" aria-labelledby="report-title">
+  <img class="hero-image" src="{{.Hero}}" alt="">
+  <div class="hero-inner">
+    <h1 id="report-title">Reporte de <em>auditoría</em></h1>
+    <p class="hero-intro">Prioriza los hallazgos por severidad y abre cada detalle para revisar su evidencia y remediación.</p>
+    <p class="target"><span>Objetivo</span> {{if .Meta.Target}}{{.Meta.Target}}{{else}}—{{end}}</p>
+  </div>
+</section>
+{{if .Meta.Partial}}
+<p class="notice"><strong>Ejecución parcial.</strong> {{if .Meta.PartialReason}}{{.Meta.PartialReason}}. {{end}}El reporte recoge los resultados disponibles al detenerse la auditoría.</p>
+{{end}}
+
+<section class="overview" aria-labelledby="overview-title">
+  <div class="section-head">
+    <div><h2 id="overview-title">Hallazgos por severidad</h2><p>Selecciona una tarjeta para filtrar la tabla y el detalle.</p></div>
+  </div>
+  <div class="summary">
+    <button type="button" class="card total" data-filter-severity="" aria-pressed="true"><span class="label">Total</span><span class="value" id="count-total">{{.Total}}</span></button>
+    <button type="button" class="card critical" data-filter-severity="critical" aria-pressed="false"><span class="label">Crítica</span><span class="value" id="count-critical">{{.Counts.Critical}}</span></button>
+    <button type="button" class="card high" data-filter-severity="high" aria-pressed="false"><span class="label">Alta</span><span class="value" id="count-high">{{.Counts.High}}</span></button>
+    <button type="button" class="card medium" data-filter-severity="medium" aria-pressed="false"><span class="label">Media</span><span class="value" id="count-medium">{{.Counts.Medium}}</span></button>
+    <button type="button" class="card low" data-filter-severity="low" aria-pressed="false"><span class="label">Baja</span><span class="value" id="count-low">{{.Counts.Low}}</span></button>
+    <button type="button" class="card info" data-filter-severity="info" aria-pressed="false"><span class="label">Informativa</span><span class="value" id="count-info">{{.Counts.Info}}</span></button>
+  </div>
+</section>
+
+<section class="panel execution" id="ejecucion" aria-labelledby="execution-title">
+<div class="section-head"><div><h2 id="execution-title">Datos de la ejecución</h2><p>Ventana de auditoría, configuración y métricas registradas.</p></div></div>
+<dl class="meta">
+<div><dt>Inicio</dt><dd>{{fmtTime .Meta.StartedAt}}</dd></div>
+<div><dt>Fin de la ejecución</dt><dd>{{fmtTime .Meta.FinishedAt}}</dd></div>
+<div><dt>Autorización registrada</dt><dd>{{fmtTime .Meta.AcceptanceStamp}}</dd></div>
+<div><dt>Modo</dt><dd>{{if .Meta.Intrusive}}<span class="tag warn">Intrusivo</span>{{else}}Solo lectura{{end}}</dd></div>
+<div><dt>Versión de reglas</dt><dd>{{if .Meta.RulesetVersion}}{{.Meta.RulesetVersion}}{{else}}—{{end}}</dd></div>
+<div><dt>Semilla</dt><dd>{{.Meta.Seed}}</dd></div>
+{{if .Meta.Metrics}}
+<div><dt>Checks programados</dt><dd>{{.Meta.Metrics.Jobs}}</dd></div>
+<div><dt>Peticiones del cliente</dt><dd>{{.Meta.Metrics.Requests}}</dd></div>
+<div><dt>Espera en cola (p95)</dt><dd>{{printf "%.1f ms" .Meta.Metrics.QueueWaitP95Ms}}</dd></div>
+<div><dt>Duración del check (p95)</dt><dd>{{printf "%.1f ms" .Meta.Metrics.CheckRunP95Ms}}</dd></div>
+{{end}}
+</dl>
+</section>
+
+<section class="panel findings-panel" id="hallazgos" aria-labelledby="findings-title">
+<div class="section-head">
+<div><h2 id="findings-title">Hallazgos de la auditoría</h2><p>Ordenados de mayor a menor severidad. Selecciona un ID para saltar a su evidencia.</p></div>
+</div>
+<div class="filters" id="filters">
+<label class="search-label">Buscar
+<input id="filter-query" type="search" placeholder="ID, ruta o resumen">
+</label>
+<label>Severidad
+<select id="filter-severity">
+<option value="">Todas</option>
+<option value="critical">Crítica</option>
+<option value="high">Alta</option>
+<option value="medium">Media</option>
+<option value="low">Baja</option>
+<option value="info">Informativa</option>
+</select>
+</label>
+<label>Módulo
+<select id="filter-module">
+<option value="">Todos</option>
+<option value="bola">bola</option>
+<option value="auth">auth</option>
+<option value="misconfig">misconfig</option>
+</select>
+</label>
+<span id="visible-count" aria-live="polite">{{.Total}} hallazgos</span>
+</div>
+
+{{if .Findings}}
+<div class="table-wrap" tabindex="0" role="region" aria-label="Tabla de hallazgos">
+<table id="findings-table">
+<thead>
+<tr><th>ID</th><th>Check</th><th>Variante</th><th>OWASP</th><th>MITRE</th><th>Severidad</th><th>Confianza</th><th>Resumen</th><th>Remediación</th></tr>
+</thead>
+<tbody>
+{{range .Findings}}
+{{$f := .}}
+<tr class="finding-row" data-id="{{$f.ID}}" data-severity="{{severityKey $f.Severity}}" data-module="{{$f.CheckID}}" data-search="{{$f.ID}} {{$f.Endpoint.Method}} {{$f.Endpoint.Path}} {{$f.Summary}}">
+<td><a class="cell-id" href="#finding-{{$f.ID}}">#{{$f.ID}}</a></td>
+<td>{{$f.CheckID}}{{if $f.Intrusive}} <span class="tag warn">intrusivo</span>{{end}}</td>
+<td>{{if $f.Variant}}{{$f.Variant}}{{else}}—{{end}}</td>
+<td><a class="reflink" href="{{owaspURL $f.OWASP}}" target="_blank" rel="noopener noreferrer">{{$f.OWASP}}</a></td>
+<td>{{range $f.MITRE}}{{$u := mitreURL .}}{{if $u}}<a class="reflink" href="{{$u}}" target="_blank" rel="noopener noreferrer">{{.}}</a>{{else}}<span class="reflink">{{.}}</span>{{end}} {{end}}</td>
+<td><span class="pill {{severityKey $f.Severity}}">{{severityLabel $f.Severity}}</span></td>
+<td>{{confidenceLabel $f.Confidence}}</td>
+<td class="cell-summary">{{$f.Summary}}</td>
+<td class="cell-remediation"><span title="{{$f.Remediation}}">{{$f.Remediation}}</span></td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+<p class="empty" id="no-matches" hidden>Ningún hallazgo coincide con los filtros.</p>
+{{else}}
+<p class="empty">No se registraron hallazgos.</p>
+{{end}}
+</section>
+
+{{if .Findings}}
+<section class="finding-section" id="detalle" aria-labelledby="detail-title">
+<div class="section-head"><div><h2 id="detail-title">Detalle y evidencia</h2><p>Consulta la acción recomendada y despliega las capturas de cada hallazgo.</p></div></div>
+<div id="findings">
+{{range .Findings}}
+{{$f := .}}
+<article id="finding-{{$f.ID}}" class="finding {{severityKey $f.Severity}}" data-id="{{$f.ID}}">
+<div class="finding-head">
+<span class="pill {{severityKey $f.Severity}}">{{severityLabel $f.Severity}}</span>
+<div class="finding-title">
+<h3>{{$f.Summary}}</h3>
+<span class="endpoint"><span class="method">{{$f.Endpoint.Method}}</span>{{$f.Endpoint.Path}}</span>
+</div>
+<span class="finding-id">#{{$f.ID}}</span>
+</div>
+
+<div class="tags">
+<a class="tag owasp" href="{{owaspURL $f.OWASP}}" target="_blank" rel="noopener noreferrer">{{$f.OWASP}}</a>
+{{range $f.CWE}}{{$u := cweURL .}}{{if $u}}<a class="tag" href="{{$u}}" target="_blank" rel="noopener noreferrer">{{.}}</a>{{else}}<span class="tag">{{.}}</span>{{end}}{{end}}
+{{range $f.MITRE}}{{$u := mitreURL .}}{{if $u}}<a class="tag mitre" href="{{$u}}" target="_blank" rel="noopener noreferrer">{{.}}</a>{{else}}<span class="tag mitre">{{.}}</span>{{end}}{{end}}
+{{if $f.Known}}<span class="tag ok">conocido</span>{{end}}
+{{if $f.Intrusive}}<span class="tag warn">intrusivo</span>{{end}}
+</div>
+
+<div class="finding-meta">
+<span><b>Check</b> {{$f.CheckID}}{{if $f.Variant}} · {{$f.Variant}}{{end}}</span>
+<span><b>Confianza</b> {{confidenceLabel $f.Confidence}}</span>
+{{if $f.Resource}}<span><b>Recurso</b> {{$f.Resource}}</span>{{end}}
+<span><b>Capturas</b> {{len $f.Evidence}}</span>
+</div>
+
+{{if $f.Remediation}}
+<div class="remediation">
+<div class="mini-label">Remediación</div>
+<p>{{$f.Remediation}}</p>
+</div>
+{{end}}
+
+{{if $f.Evidence}}
+<details class="disclosure">
+<summary>Evidencia ({{len $f.Evidence}} capturas)</summary>
+{{range $f.Evidence}}
+<div class="ev">
+<div class="ev-head">
+{{if .Label}}<span class="tag">{{.Label}}</span>{{end}}
+{{if .Role}}<span>{{.Role}}</span>{{end}}
+{{if .StatusCode}}<span>HTTP {{.StatusCode}}</span>{{end}}
+<span class="hash">sha256 {{.BodyHash}}</span>
+{{if .Truncated}}<span class="tag warn">truncado</span>{{end}}
+</div>
+<div class="io">
+<div><div class="io-label">Solicitud</div><pre>{{.RequestRaw}}</pre></div>
+<div><div class="io-label">Respuesta</div><pre>{{.ResponseRaw}}</pre></div>
+</div>
+</div>
+{{end}}
+</details>
+{{end}}
+
+{{if $f.DetectRule}}
+<details class="disclosure">
+<summary>Regla de detección ({{$f.RuleFormat}})</summary>
+<pre>{{$f.DetectRule}}</pre>
+</details>
+{{end}}
+
+{{if $f.References}}
+<details class="disclosure">
+<summary>Referencias</summary>
+<ul class="refs">
+{{range $f.References}}<li><a href="{{.}}" target="_blank" rel="noopener noreferrer">{{.}}</a></li>
+{{end}}
+</ul>
+</details>
+{{end}}
+</article>
+{{end}}
+</div>
+</section>
+{{end}}
+<footer>Generado por {{.Meta.Tool}} {{.Meta.ToolVersion}} · {{fmtTime .Meta.FinishedAt}}</footer>
+</main>
+</div>
+
+<script>
+(function () {
+  const sevSel = document.getElementById("filter-severity");
+  const modSel = document.getElementById("filter-module");
+  const query = document.getElementById("filter-query");
+  const visible = document.getElementById("visible-count");
+  const noMatches = document.getElementById("no-matches");
+  const buckets = document.querySelectorAll(".summary [data-filter-severity]");
+  const rows = document.querySelectorAll(".finding-row");
+  const details = document.querySelectorAll(".finding");
+  const nav = document.querySelectorAll(".nav-link");
+
+  function apply() {
+    const sev = sevSel.value;
+    const mod = modSel.value;
+    const term = query.value.trim().toLocaleLowerCase("es");
+    const ids = new Set();
+    rows.forEach((row) => {
+      const matches = (!sev || row.dataset.severity === sev) &&
+        (!mod || row.dataset.module === mod) && row.dataset.search.toLocaleLowerCase("es").includes(term);
+      row.hidden = !matches;
+      if (matches) ids.add(row.dataset.id);
+    });
+    details.forEach((card) => { card.hidden = !ids.has(card.dataset.id); });
+    visible.textContent = `${ids.size} de ${rows.length} ${rows.length === 1 ? "hallazgo" : "hallazgos"}`;
+    if (noMatches) noMatches.hidden = ids.size > 0;
+    buckets.forEach((card) => {
+      card.setAttribute("aria-pressed", String(card.dataset.filterSeverity === sev));
+    });
+  }
+
+  function updateNav() {
+    const hash = location.hash.startsWith("#finding-") ? "#detalle" : location.hash || "#resumen";
+    nav.forEach((link) => {
+      if (link.hash === hash) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    });
+  }
+
+  buckets.forEach((card) => {
+    card.addEventListener("click", () => {
+      sevSel.value = card.dataset.filterSeverity;
+      apply();
+    });
+  });
+  sevSel.addEventListener("change", apply);
+  modSel.addEventListener("change", apply);
+  query.addEventListener("input", apply);
+  window.addEventListener("hashchange", updateNav);
+  apply();
+  updateNav();
+})();
+</script>
+</body>
+</html>

@@ -295,7 +295,7 @@ func TestTruncationRegistered(t *testing.T) {
 	defer srv.Close()
 	cfg := transport.DefaultConfig(1)
 	cfg.MaxResponseBytes = 16
-	out, err := doRequest(context.Background(), newClientCfg(t, srv.URL, cfg), "GET", "/x", "", nil)
+	out, err := doRequest(context.Background(), newClientCfg(t, srv.URL, cfg), "GET", "/x", core.RoleAnon, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestEvidenceRedactionAndHash(t *testing.T) {
 		w.Write([]byte(`{"password":123456,"secret":"topsecret"}`))
 	}))
 	defer srv.Close()
-	out, err := doRequest(context.Background(), newClient(t, srv.URL), "GET", "/x", "tok", nil)
+	out, err := doRequest(context.Background(), newClient(t, srv.URL), "GET", "/x", core.RoleUserA, "tok", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -50,15 +50,15 @@ func (c BolaCheck) Run(ctx context.Context, api core.TargetClient, ep core.Endpo
 	var findings []core.Finding
 	for _, resB := range resourcesB {
 		pathB := substitute(ep.Path, ep.Params[0], resB.Value)
-		attack, err := doRequest(ctx, api, ep.Method, pathB, ids.UserA.Token, c.Red)
+		attack, err := doRequest(ctx, api, ep.Method, pathB, core.RoleUserA, ids.UserA.Token, c.Red)
 		if err != nil {
 			continue
 		}
-		owner, err := doRequest(ctx, api, ep.Method, pathB, ids.UserB.Token, c.Red)
+		owner, err := doRequest(ctx, api, ep.Method, pathB, core.RoleUserB, ids.UserB.Token, c.Red)
 		if err != nil {
 			continue
 		}
-		anon, err := doRequest(ctx, api, ep.Method, pathB, "", c.Red)
+		anon, err := doRequest(ctx, api, ep.Method, pathB, core.RoleAnon, "", c.Red)
 		if err != nil {
 			continue
 		}

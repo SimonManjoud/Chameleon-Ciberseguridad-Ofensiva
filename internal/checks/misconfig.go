@@ -21,7 +21,7 @@ func (c MisconfigCheck) Run(ctx context.Context, api core.TargetClient, ep core.
 	if ep.Method != http.MethodGet || len(ep.Params) > 0 {
 		return nil, nil
 	}
-	out, err := doRequest(ctx, api, ep.Method, ep.Path, "", c.Red)
+	out, err := doRequest(ctx, api, ep.Method, ep.Path, core.RoleAnon, "", c.Red)
 	if err != nil {
 		return nil, err
 	}

@@ -45,7 +45,7 @@ func TestWorkerPoolGoroutineBound(t *testing.T) {
 	for i := range jobs {
 		jobs[i] = job{key: "k", ep: core.Endpoint{Method: "GET", Path: "/x"}, ch: ch, enqueued: time.Now()}
 	}
-	results := executeJobs(context.Background(), jobs, 4, nil, nil)
+	results := executeJobs(context.Background(), jobs, 4, nil, nil, nil)
 	count := 0
 	for range results {
 		count++
